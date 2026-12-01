@@ -1,0 +1,9 @@
+services:
+  ai:
+    build: .
+    container_name: coffee-shop-ai
+    env_file: .env
+    ports:
+      # Local only: the service is internal and must not be exposed to the internet
+      - "127.0.0.1:8000:8000"
+    restart: unless-stopped
