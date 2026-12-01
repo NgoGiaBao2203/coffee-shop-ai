@@ -31,6 +31,12 @@ def _version(path: Path) -> list[int]:
 @pytest.fixture(scope="module")
 def client():
     os.environ.update(DATABASE_URL=URL, API_KEY=KEY, APP_ENV="dev")
+    from app.config import get_settings
+    from app.db import get_engine
+
+    # Unit tests ran first with a fake DATABASE_URL
+    get_settings.cache_clear()
+    get_engine.cache_clear()
     engine = create_engine(URL)
     with engine.begin() as conn:
         existing = conn.execute(text("SELECT to_regclass('public.invoices')")).scalar()
@@ -120,7 +126,24 @@ def test_full_flow(client):
     assert len(shop["items"]) == 1
     assert shop["items"][0]["shopId"] == shop_id
 
+    trend = chain["items"][0]["trend"]
+    filtered = client.get(f"/api/v1/forecasts?trend={trend}", headers=headers).json()
+    assert filtered["items"] and {i["trend"] for i in filtered["items"]} == {trend}
+
+    assert main(["train", "--horizon", "2"]) == 0
+    with get_engine().connect() as conn:
+        assert (
+            conn.execute(
+                text("SELECT horizon_months FROM ai.forecast_runs ORDER BY started_at DESC LIMIT 1")
+            ).scalar()
+            == 2
+        )
+
+    assert main(["purge-seed"]) == 0
+    assert invoice_count() == seeded + 1, "purge without --confirm must not delete"
     assert main(["purge-seed", "--confirm"]) == 0
+    assert invoice_count() == 1
+    assert main(["purge-seed", "--confirm"]) == 0, "purging twice is a no-op"
     assert invoice_count() == 1
 
 
@@ -134,6 +157,9 @@ def test_concurrent_run_is_rejected(client):
         response = client.post("/api/v1/forecasts/runs", headers={"X-API-KEY": KEY})
         assert response.status_code == 409
         assert response.json()["code"] == "ER005"
+        from app.cli import main
+
+        assert main(["train"]) == 1
     finally:
         # No sales left after the purge above, so this run ends as FAILED and frees the lock
         assert job.execute() == "FAILED"
@@ -152,3 +178,87 @@ def test_invalid_horizon(client):
     )
     assert response.status_code == 400
     assert response.json()["code"] == "ER008"
+
+
+def test_health(client):
+    assert client.get("/health").json() == {"status": "UP"}
+
+
+def test_unknown_run_returns_not_found(client):
+    response = client.get(f"/api/v1/forecasts/runs/{uuid4()}", headers={"X-API-KEY": KEY})
+    assert response.status_code == 404
+    assert response.json()["code"] == "ER004"
+
+
+def test_unexpected_error_hides_details(client, monkeypatch):
+    from app.data import repository
+    from app.main import app
+
+    def broken(conn):
+        raise RuntimeError("secret SQL detail")
+
+    monkeypatch.setattr(repository, "get_latest_success", broken)
+    with TestClient(app, raise_server_exceptions=False) as raw:
+        response = raw.get("/api/v1/forecasts", headers={"X-API-KEY": KEY})
+    assert response.status_code == 500
+    assert response.json() == {"code": "ER500", "message": "Internal server error"}
+
+
+def test_training_error_marks_run_failed(client, monkeypatch):
+    from app.config import get_settings
+    from app.data import repository
+    from app.db import get_engine
+    from app.services import forecast_service
+
+    def broken(*args):
+        raise RuntimeError("secret SQL detail")
+
+    monkeypatch.setattr(forecast_service, "build_forecasts", broken)
+    monkeypatch.setattr(repository, "load_sales", lambda conn, as_of: None)
+    job = forecast_service.start_run(get_engine(), get_settings())
+    assert job.execute() == "FAILED"
+    with get_engine().connect() as conn:
+        run = repository.get_run(conn, job.run_id)
+    assert run["error_message"] == "Training failed, see service logs"
+
+
+def test_lock_is_released_when_run_cannot_be_recorded(client, monkeypatch):
+    from app.config import get_settings
+    from app.db import get_engine
+    from app.services import forecast_service
+
+    def broken(*args):
+        raise RuntimeError("insert failed")
+
+    monkeypatch.setattr(forecast_service.repository, "insert_run", broken)
+    with pytest.raises(RuntimeError, match="insert failed"):
+        forecast_service.start_run(get_engine(), get_settings())
+    monkeypatch.undo()
+    job = forecast_service.start_run(get_engine(), get_settings())
+    assert job.execute() == "FAILED"
+
+
+def test_seed_is_blocked_in_production(client, monkeypatch):
+    from app.cli import main
+    from app.config import get_settings
+
+    monkeypatch.setenv("APP_ENV", "production")
+    get_settings.cache_clear()
+    try:
+        assert main(["seed", "--confirm"]) == 1
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
+
+
+def test_seed_reports_missing_catalog(client):
+    from app.cli import main
+    from app.db import get_engine
+
+    with get_engine().begin() as conn:
+        conn.execute(text("UPDATE drinks SET status = 0"))
+    try:
+        assert main(["seed"]) == 1
+    finally:
+        with get_engine().begin() as conn:
+            conn.execute(text("UPDATE drinks SET status = 1"))

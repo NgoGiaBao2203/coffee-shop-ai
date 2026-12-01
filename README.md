@@ -10,6 +10,30 @@ FE ──X-USER-ID──▶ BE (Spring, phân quyền OWNER/MANAGER) ──X-API
                                                   đọc (chỉ SELECT) invoices, drinks, ...
 ```
 
+---
+
+## Tech Stack
+
+| Layer               | Library                                   |
+| ------------------- | ----------------------------------------- |
+| Runtime             | Python 3.12                               |
+| Package Manager     | pip + venv                                |
+| Web Framework       | FastAPI 0.165 + Uvicorn 0.55 (ASGI)       |
+| Validation & Schema | Pydantic v2 + pydantic-settings           |
+| Data Processing     | Pandas 3.1 + NumPy 2.5                    |
+| Time-Series Model   | Statsmodels 0.15 (ARIMA)                  |
+| Machine Learning    | XGBoost 3.4 (`xgboost-cpu`) + Scikit-learn 1.9 |
+| Database            | PostgreSQL (Supabase), dùng chung với backend |
+| Data Access         | SQLAlchemy 2.1 + psycopg2-binary          |
+| API Documentation   | OpenAPI 3.1 + Swagger UI (built-in FastAPI) |
+| Testing & Coverage  | pytest + httpx + pytest-cov (HTML report) |
+| Formatter & Linter  | Ruff                                      |
+| Containerisation    | Docker + Docker Compose                   |
+
+Version chính xác được pin trong `requirements.txt` và `requirements-dev.txt`.
+
+---
+
 ## Nghiệp vụ
 
 | Quy tắc | Cách làm |
@@ -37,19 +61,22 @@ trung bình 4 tuần. Một batch 36 món mất khoảng 15 giây.
 
 ## Chạy local
 
-```bash
-python3.12 -m venv .venv && source .venv/bin/activate
-pip install -r requirements-dev.txt
-cp .env.example .env              # điền DATABASE_URL và API_KEY (openssl rand -hex 32)
+Yêu cầu: Python 3.12.
 
-python -m app.cli init-db         # tạo schema ai (chạy lại nhiều lần không sao)
-python -m app.cli seed            # xem trước, chưa ghi gì
-python -m app.cli seed --confirm  # nạp 6 tháng hóa đơn giả lập
-python -m app.cli train           # huấn luyện một lần
-uvicorn app.main:app --reload     # http://localhost:8000/docs
+```bash
+bash scripts/setup.sh               # lần đầu: tạo .venv, cài thư viện, tạo .env
+# mở .env, điền DATABASE_URL và API_KEY (openssl rand -hex 32)
+
+bash scripts/run-seed.sh --confirm  # nạp 6 tháng hóa đơn giả lập (bỏ --confirm để xem trước)
+bash scripts/run-train.sh           # huấn luyện và lưu dự báo
+bash scripts/run-server.sh          # http://localhost:8000/docs
+bash scripts/format.sh              # format code trước khi commit
+bash scripts/run-test.sh            # chạy test
 ```
 
-Docker: `docker compose up -d --build`. Port chỉ mở cho `127.0.0.1`, vì service này chỉ dùng nội bộ.
+`run-seed.sh` và `run-train.sh` tự tạo schema `ai` nếu chưa có. Các lệnh khác gọi trực tiếp:
+`.venv/bin/python -m app.cli purge-seed --confirm` (xóa dữ liệu giả lập),
+`docker compose up -d --build` (Docker, port chỉ mở cho `127.0.0.1`).
 
 ### Lưu ý về dữ liệu giả lập
 
@@ -110,9 +137,19 @@ Theo convention của `coffee-shop-be`:
 ## Test
 
 ```bash
-pytest                                              # unit test
-TEST_DATABASE_URL=postgresql+psycopg2://…/empty_db pytest   # thêm integration test
+bash scripts/run-test.sh                                                  # unit test
+TEST_DATABASE_URL=postgresql+psycopg2://…/empty_db bash scripts/run-test.sh   # thêm integration test
 ```
+
+Sau khi chạy, báo cáo coverage (`htmlcov/index.html`) tự mở trên trình duyệt, giống JaCoCo bên backend.
+
+Unit test mock DB (giống cách BE mock mapper), nên **không cần DB vẫn đạt 100%**. Coverage dưới
+100% thì script trả lỗi.
+
+| Cách chạy | Test | Coverage |
+|---|---|---|
+| `bash scripts/run-test.sh` | 82 unit test, bỏ qua 12 integration | 100% (bắt buộc) |
+| Có `TEST_DATABASE_URL` | 94 test (unit + integration trên DB thật) | 100% (bắt buộc) |
 
 Integration test dựng schema từ chính các file Flyway của backend, nên nếu backend đổi bảng làm
 gãy query thì test sẽ báo lỗi. Bắt buộc dùng **database trống, dùng một lần**.

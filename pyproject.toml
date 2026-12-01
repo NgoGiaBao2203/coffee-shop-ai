@@ -11,3 +11,18 @@ extend-immutable-calls = ["fastapi.Depends", "fastapi.Security"]
 [tool.pytest.ini_options]
 testpaths = ["tests"]
 pythonpath = ["."]
+
+[tool.coverage.run]
+source = ["app"]
+
+[tool.coverage.report]
+show_missing = true
+skip_covered = true
+exclude_also = ['if __name__ == "__main__":']
+
+[tool.coverage.html]
+directory = "htmlcov"
+title = "coffee-shop-ai coverage"
+# List every file, like the JaCoCo report of the backend
+skip_covered = false
+skip_empty = false

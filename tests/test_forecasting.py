@@ -111,3 +111,43 @@ def test_drink_no_longer_sold_is_not_forecast():
     )
     drinks = pd.DataFrame([{"shop_id": "s", "drink_id": "d", "drink_name": "new"}])
     assert build_forecasts(sales, drinks, AS_OF, 3, 5) == ([], [])
+
+
+def test_weekly_series_without_sales_before_as_of():
+    assert ts.weekly_series(daily(AS_OF, [5.0, 5.0]), AS_OF).size == 0
+
+
+@pytest.mark.parametrize("error", [ValueError("bad"), np.linalg.LinAlgError("singular")])
+def test_arima_failure_falls_back_to_naive(monkeypatch, error):
+    def broken(*args, **kwargs):
+        raise error
+
+    monkeypatch.setattr("app.forecasting.model.ARIMA", broken)
+    [result] = forecast_all([np.full(26, 70.0)], 4)
+    assert result.model == "NAIVE"
+    assert result.values.tolist() == [70.0] * 4
+
+
+def test_new_item_is_insufficient_data_for_shop_and_chain():
+    sales = pd.DataFrame(
+        {
+            "shop_id": "s",
+            "drink_name": "Latte",
+            "sale_date": AS_OF - timedelta(days=d),
+            "revenue": 1,
+        }
+        for d in range(1, 30)
+    )
+    drinks = pd.DataFrame([{"shop_id": "s", "drink_id": "d", "drink_name": "Latte"}])
+    trends, _ = build_forecasts(sales, drinks, AS_OF, 3, 5)
+    assert [(t["shop_id"], t["trend"], t["change_pct"]) for t in trends] == [
+        ("s", "INSUFFICIENT_DATA", None),
+        (None, "INSUFFICIENT_DATA", None),
+    ]
+    assert trends[0]["model"] == "MEAN"
+
+
+def test_build_forecasts_without_data():
+    empty = pd.DataFrame(columns=["shop_id", "drink_name", "sale_date", "revenue"])
+    drinks = pd.DataFrame([{"shop_id": "s", "drink_id": "d", "drink_name": "Latte"}])
+    assert build_forecasts(empty, drinks, AS_OF, 3, 5) == ([], [])
