@@ -85,7 +85,7 @@ def test_full_flow(client):
     headers = {"X-API-KEY": KEY}
     assert main(["init-db"]) == 0
     assert main(["init-db"]) == 0
-    assert client.get("/api/v1/forecasts", headers=headers).status_code == 404
+    assert client.get("/api/forecasts", headers=headers).status_code == 404
 
     def invoice_count():
         with get_engine().connect() as conn:
@@ -107,13 +107,13 @@ def test_full_flow(client):
             {"i": str(uuid4())},
         )
 
-    started = client.post("/api/v1/forecasts/runs", headers=headers, json={"horizonMonths": 3})
+    started = client.post("/api/forecasts/runs", headers=headers, json={"horizonMonths": 3})
     assert started.status_code == 202
-    run = client.get(f"/api/v1/forecasts/runs/{started.json()['runId']}", headers=headers).json()
+    run = client.get(f"/api/forecasts/runs/{started.json()['runId']}", headers=headers).json()
     assert run["status"] == "SUCCESS", run
     assert run["seriesCount"] == 9  # 3 drinks x 2 shops + 3 chain rows
 
-    chain = client.get("/api/v1/forecasts", headers=headers).json()
+    chain = client.get("/api/forecasts", headers=headers).json()
     assert chain["code"] == "S0001"
     assert [i["drinkName"] for i in chain["items"]] == ["Espresso", "Latte", "Mocha"]
     kinds = [p["kind"] for p in chain["items"][0]["points"]]
@@ -122,12 +122,12 @@ def test_full_flow(client):
 
     with get_engine().connect() as conn:
         shop_id = str(conn.execute(text("SELECT shop_id FROM shops LIMIT 1")).scalar())
-    shop = client.get(f"/api/v1/forecasts?shopId={shop_id}&itemKey=latte", headers=headers).json()
+    shop = client.get(f"/api/forecasts?shopId={shop_id}&itemKey=latte", headers=headers).json()
     assert len(shop["items"]) == 1
     assert shop["items"][0]["shopId"] == shop_id
 
     trend = chain["items"][0]["trend"]
-    filtered = client.get(f"/api/v1/forecasts?trend={trend}", headers=headers).json()
+    filtered = client.get(f"/api/forecasts?trend={trend}", headers=headers).json()
     assert filtered["items"] and {i["trend"] for i in filtered["items"]} == {trend}
 
     assert main(["train", "--horizon", "2"]) == 0
@@ -154,7 +154,7 @@ def test_concurrent_run_is_rejected(client):
 
     job = start_run(get_engine(), get_settings())
     try:
-        response = client.post("/api/v1/forecasts/runs", headers={"X-API-KEY": KEY})
+        response = client.post("/api/forecasts/runs", headers={"X-API-KEY": KEY})
         assert response.status_code == 409
         assert response.json()["code"] == "ER005"
         from app.cli import main
@@ -167,14 +167,14 @@ def test_concurrent_run_is_rejected(client):
 
 @pytest.mark.parametrize("headers", [{}, {"X-API-KEY": "wrong"}])
 def test_api_key_is_required(client, headers):
-    response = client.get("/api/v1/forecasts", headers=headers)
+    response = client.get("/api/forecasts", headers=headers)
     assert response.status_code == 401
     assert response.json()["code"] == "ER002"
 
 
 def test_invalid_horizon(client):
     response = client.post(
-        "/api/v1/forecasts/runs", headers={"X-API-KEY": KEY}, json={"horizonMonths": 7}
+        "/api/forecasts/runs", headers={"X-API-KEY": KEY}, json={"horizonMonths": 7}
     )
     assert response.status_code == 400
     assert response.json()["code"] == "ER008"
@@ -185,7 +185,7 @@ def test_health(client):
 
 
 def test_unknown_run_returns_not_found(client):
-    response = client.get(f"/api/v1/forecasts/runs/{uuid4()}", headers={"X-API-KEY": KEY})
+    response = client.get(f"/api/forecasts/runs/{uuid4()}", headers={"X-API-KEY": KEY})
     assert response.status_code == 404
     assert response.json()["code"] == "ER004"
 
@@ -199,7 +199,7 @@ def test_unexpected_error_hides_details(client, monkeypatch):
 
     monkeypatch.setattr(repository, "get_latest_success", broken)
     with TestClient(app, raise_server_exceptions=False) as raw:
-        response = raw.get("/api/v1/forecasts", headers={"X-API-KEY": KEY})
+        response = raw.get("/api/forecasts", headers={"X-API-KEY": KEY})
     assert response.status_code == 500
     assert response.json() == {"code": "ER500", "message": "Internal server error"}
 

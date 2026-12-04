@@ -90,9 +90,9 @@ bash scripts/run-test.sh            # chạy test
 
 | Method | Path | Mô tả |
 |---|---|---|
-| `POST` | `/api/v1/forecasts/runs` | Body `{"horizonMonths": 3}` (tùy chọn). Trả `202` + `runId`. Trả `409 ER005` nếu đang có batch chạy |
-| `GET` | `/api/v1/forecasts/runs/{runId}` | Trạng thái `RUNNING` / `SUCCESS` / `FAILED` |
-| `GET` | `/api/v1/forecasts?shopId=&itemKey=&trend=` | Kết quả mới nhất. Không truyền `shopId` = toàn chuỗi |
+| `POST` | `/api/forecasts/runs` | Body `{"horizonMonths": 3}` (tùy chọn). Trả `202` + `runId`. Trả `409 ER005` nếu đang có batch chạy |
+| `GET` | `/api/forecasts/runs/{runId}` | Trạng thái `RUNNING` / `SUCCESS` / `FAILED` |
+| `GET` | `/api/forecasts?shopId=&itemKey=&trend=` | Kết quả mới nhất. Không truyền `shopId` = toàn chuỗi |
 | `GET` | `/health` | Kiểm tra service và DB |
 
 Response dùng camelCase và envelope `code`/`message` giống backend (`S0001`, `ER002`, `ER004`, `ER005`, `ER008`, `ER500`):

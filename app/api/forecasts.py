@@ -13,7 +13,7 @@ from app.schemas import ForecastResponse, ItemForecast, MonthPoint, RunRequest, 
 from app.services.forecast_service import RunInProgressError, start_run
 
 router = APIRouter(
-    prefix="/api/v1/forecasts", tags=["forecasts"], dependencies=[Depends(require_api_key)]
+    prefix="/api/forecasts", tags=["forecasts"], dependencies=[Depends(require_api_key)]
 )
 
 

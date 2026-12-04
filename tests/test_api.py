@@ -60,7 +60,7 @@ def client():
 # =========================================================================
 @pytest.mark.parametrize("headers", [{}, {"X-API-KEY": "wrong-key"}])
 def test_missing_or_wrong_api_key_is_rejected(client, headers):
-    response = client.get("/api/v1/forecasts", headers=headers)
+    response = client.get("/api/forecasts", headers=headers)
     assert response.status_code == 401
     assert response.json() == {"code": "ER002", "message": "Missing or invalid X-API-KEY"}
 
@@ -73,7 +73,7 @@ def test_create_run_starts_job_in_background(client, monkeypatch):
     start = MagicMock(return_value=job)
     monkeypatch.setattr(forecasts, "start_run", start)
 
-    response = client.post("/api/v1/forecasts/runs", headers=HEADERS, json={"horizonMonths": 2})
+    response = client.post("/api/forecasts/runs", headers=HEADERS, json={"horizonMonths": 2})
 
     assert response.status_code == 202
     body = response.json()
@@ -87,22 +87,20 @@ def test_create_run_without_body_uses_default_horizon(client, monkeypatch):
     start = MagicMock(return_value=job)
     monkeypatch.setattr(forecasts, "start_run", start)
 
-    assert client.post("/api/v1/forecasts/runs", headers=HEADERS).status_code == 202
+    assert client.post("/api/forecasts/runs", headers=HEADERS).status_code == 202
     assert start.call_args.args[2] is None
 
 
 def test_create_run_while_another_runs_is_conflict(client, monkeypatch):
     monkeypatch.setattr(forecasts, "start_run", MagicMock(side_effect=RunInProgressError))
-    response = client.post("/api/v1/forecasts/runs", headers=HEADERS)
+    response = client.post("/api/forecasts/runs", headers=HEADERS)
     assert response.status_code == 409
     assert response.json()["code"] == "ER005"
 
 
 @pytest.mark.parametrize("horizon", [0, 7, "abc"])
 def test_create_run_rejects_invalid_horizon(client, horizon):
-    response = client.post(
-        "/api/v1/forecasts/runs", headers=HEADERS, json={"horizonMonths": horizon}
-    )
+    response = client.post("/api/forecasts/runs", headers=HEADERS, json={"horizonMonths": horizon})
     assert response.status_code == 400
     assert response.json() == {"code": "ER008", "message": "Invalid request: horizonMonths"}
 
@@ -112,19 +110,19 @@ def test_create_run_rejects_invalid_horizon(client, horizon):
 # =========================================================================
 def test_read_run(client, monkeypatch):
     monkeypatch.setattr(repository, "get_run", lambda conn, run_id: RUN)
-    body = client.get(f"/api/v1/forecasts/runs/{RUN_ID}", headers=HEADERS).json()
+    body = client.get(f"/api/forecasts/runs/{RUN_ID}", headers=HEADERS).json()
     assert (body["runId"], body["status"], body["seriesCount"]) == (str(RUN_ID), "SUCCESS", 2)
 
 
 def test_read_unknown_run_is_not_found(client, monkeypatch):
     monkeypatch.setattr(repository, "get_run", lambda conn, run_id: None)
-    response = client.get(f"/api/v1/forecasts/runs/{RUN_ID}", headers=HEADERS)
+    response = client.get(f"/api/forecasts/runs/{RUN_ID}", headers=HEADERS)
     assert response.status_code == 404
     assert response.json()["code"] == "ER004"
 
 
 def test_read_run_rejects_invalid_uuid(client):
-    response = client.get("/api/v1/forecasts/runs/not-a-uuid", headers=HEADERS)
+    response = client.get("/api/forecasts/runs/not-a-uuid", headers=HEADERS)
     assert response.status_code == 400
     assert response.json()["code"] == "ER008"
 
@@ -148,7 +146,7 @@ def test_read_forecasts_returns_items_with_points(client, monkeypatch):
     monkeypatch.setattr(repository, "get_points", get_points)
 
     response = client.get(
-        f"/api/v1/forecasts?shopId={SHOP_ID}&itemKey=latte&trend=DOWN", headers=HEADERS
+        f"/api/forecasts?shopId={SHOP_ID}&itemKey=latte&trend=DOWN", headers=HEADERS
     )
 
     assert response.status_code == 200
@@ -168,7 +166,7 @@ def test_read_forecasts_without_matches_skips_points_query(client, monkeypatch):
     monkeypatch.setattr(repository, "get_trends", lambda *args: [])
     monkeypatch.setattr(repository, "get_points", points)
 
-    body = client.get("/api/v1/forecasts", headers=HEADERS).json()
+    body = client.get("/api/forecasts", headers=HEADERS).json()
 
     assert body["items"] == []
     points.assert_not_called()
@@ -176,13 +174,13 @@ def test_read_forecasts_without_matches_skips_points_query(client, monkeypatch):
 
 def test_read_forecasts_before_any_run_is_not_found(client, monkeypatch):
     monkeypatch.setattr(repository, "get_latest_success", lambda conn: None)
-    response = client.get("/api/v1/forecasts", headers=HEADERS)
+    response = client.get("/api/forecasts", headers=HEADERS)
     assert response.status_code == 404
     assert response.json() == {"code": "ER004", "message": "No forecast is available yet"}
 
 
 def test_read_forecasts_rejects_unknown_trend(client):
-    response = client.get("/api/v1/forecasts?trend=SIDEWAYS", headers=HEADERS)
+    response = client.get("/api/forecasts?trend=SIDEWAYS", headers=HEADERS)
     assert response.status_code == 400
     assert response.json()["code"] == "ER008"
 
@@ -195,7 +193,7 @@ def test_unexpected_error_hides_details(client, monkeypatch):
         raise RuntimeError("secret SQL detail")
 
     monkeypatch.setattr(repository, "get_latest_success", broken)
-    response = client.get("/api/v1/forecasts", headers=HEADERS)
+    response = client.get("/api/forecasts", headers=HEADERS)
     assert response.status_code == 500
     assert response.json() == {"code": "ER500", "message": "Internal server error"}
 
