@@ -4,7 +4,7 @@ from fastapi import Depends, Security
 from fastapi.security import APIKeyHeader
 
 from app.config import Settings, get_settings
-from app.errors import ApiError
+from app.errors import UnauthorizedError
 
 api_key_header = APIKeyHeader(name="X-API-KEY", auto_error=False)
 
@@ -16,4 +16,4 @@ def require_api_key(
     """Service-to-service auth. Only the backend may call this service."""
     expected = settings.api_key.get_secret_value()
     if api_key is None or not secrets.compare_digest(api_key.encode(), expected.encode()):
-        raise ApiError(401, "ER002", "Missing or invalid X-API-KEY")
+        raise UnauthorizedError("Missing or invalid X-API-KEY")

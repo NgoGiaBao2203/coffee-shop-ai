@@ -7,7 +7,7 @@ from app.api.dependencies import require_api_key
 from app.config import Settings, get_settings
 from app.data import repository
 from app.db import get_engine
-from app.errors import ApiError
+from app.errors import ConflictError, NotFoundError
 from app.forecasting.trend import Trend
 from app.schemas import ForecastResponse, ItemForecast, MonthPoint, RunRequest, RunResponse
 from app.services.forecast_service import RunInProgressError, start_run
@@ -27,7 +27,7 @@ def create_run(
     try:
         job = start_run(engine, settings, request.horizon_months if request else None)
     except RunInProgressError as exc:
-        raise ApiError(409, "ER005", "A forecast run is already in progress") from exc
+        raise ConflictError("A forecast run is already in progress") from exc
     background.add_task(job.execute)
     return RunResponse(
         message="Forecast run started",
@@ -43,7 +43,7 @@ def read_run(run_id: UUID, engine: Engine = Depends(get_engine)):
     with engine.connect() as conn:
         run = repository.get_run(conn, run_id)
     if run is None:
-        raise ApiError(404, "ER004", "Forecast run not found")
+        raise NotFoundError("Forecast run not found")
     return RunResponse(**run)
 
 
@@ -58,7 +58,7 @@ def read_forecasts(
     with engine.connect() as conn:
         run = repository.get_latest_success(conn)
         if run is None:
-            raise ApiError(404, "ER004", "No forecast is available yet")
+            raise NotFoundError("No forecast is available yet")
         rows = repository.get_trends(
             conn, run["run_id"], shopId, itemKey, trend.value if trend else None
         )
