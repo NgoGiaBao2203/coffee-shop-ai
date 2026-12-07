@@ -49,7 +49,7 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("init-db", help="create the ai schema")
+    commands.add_parser("init-db", help="create the forecast tables")
     seed = commands.add_parser("seed", help="insert synthetic sales (dry run by default)")
     seed.add_argument("--days", type=int, default=183, choices=range(28, 731), metavar="28..730")
     seed.add_argument("--confirm", action="store_true")

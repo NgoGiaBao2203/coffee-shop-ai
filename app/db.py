@@ -19,6 +19,6 @@ def get_engine() -> Engine:
 
 
 def init_schema(engine: Engine) -> None:
-    """Create the `ai` schema and its tables. Safe to run more than once."""
+    """Create the forecast tables. Safe to run more than once."""
     with engine.begin() as conn:
         conn.exec_driver_sql(SCHEMA_FILE.read_text(encoding="utf-8"))

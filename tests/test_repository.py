@@ -80,9 +80,9 @@ def test_insert_run_fails_interrupted_runs_first():
 def test_save_results_adds_run_id_to_every_row():
     conn = MagicMock()
     repository.save_results(conn, RUN_ID, [{"item_key": "a"}], [{"item_key": "a", "month": AS_OF}])
-    assert "ai.item_trends" in sql(conn, 0)
+    assert "item_trends" in sql(conn, 0)
     assert params(conn, 0) == [{"item_key": "a", "run_id": str(RUN_ID)}]
-    assert "ai.monthly_points" in sql(conn, 1)
+    assert "monthly_points" in sql(conn, 1)
     assert params(conn, 1) == [{"item_key": "a", "month": AS_OF, "run_id": str(RUN_ID)}]
 
 

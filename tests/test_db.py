@@ -20,5 +20,4 @@ def test_init_schema_runs_schema_file():
     db.init_schema(engine)
     conn = engine.begin.return_value.__enter__.return_value
     script = conn.exec_driver_sql.call_args.args[0]
-    assert "CREATE SCHEMA IF NOT EXISTS ai" in script
-    assert "CREATE TABLE IF NOT EXISTS ai.forecast_runs" in script
+    assert "CREATE TABLE IF NOT EXISTS forecast_runs" in script

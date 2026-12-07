@@ -68,15 +68,14 @@ PLAN = synthetic.SeedPlan(
 )
 
 
-def test_insert_plan_writes_invoices_details_and_registry():
-    conn = conn_returning(scalar(0), None, None, None)
+def test_insert_plan_writes_invoices_and_details():
+    conn = conn_returning(scalar(0), None, None)
     synthetic.insert_plan(conn, PLAN)
     calls = conn.execute.call_args_list
     assert "INSERT INTO invoices" in str(calls[1].args[0])
     assert calls[1].args[1] == PLAN.invoices
     assert "INSERT INTO invoice_details" in str(calls[2].args[0])
-    assert "ai.seeded_invoices" in str(calls[3].args[0])
-    assert calls[3].args[1] == [{"invoice_id": "i-1"}, {"invoice_id": "i-2"}]
+    assert len(calls) == 3
 
 
 def test_insert_plan_refuses_second_seed():
@@ -86,14 +85,15 @@ def test_insert_plan_refuses_second_seed():
     assert conn.execute.call_count == 1
 
 
-def test_purge_deletes_only_registered_invoices():
-    conn = conn_returning(scalar(3), None, None, None, None)
+def test_purge_deletes_only_synthetic_invoices():
+    conn = conn_returning(scalar(3), None, None, None)
     assert synthetic.purge(conn) == 3
     statements = [" ".join(str(c.args[0]).split()) for c in conn.execute.call_args_list[1:]]
-    registered = "(SELECT invoice_id FROM ai.seeded_invoices)"
+    seeded = "(SELECT invoice_id FROM invoices WHERE invoice_code LIKE :pattern)"
     assert statements == [
-        f"DELETE FROM invoice_details WHERE invoice_id IN {registered}",
-        f"DELETE FROM invoices WHERE invoice_id IN {registered}",
-        "DELETE FROM ai.seeded_invoices",
-        "DELETE FROM ai.forecast_runs",
+        f"DELETE FROM invoice_details WHERE invoice_id IN {seeded}",
+        "DELETE FROM invoices WHERE invoice_code LIKE :pattern",
+        "DELETE FROM forecast_runs",
     ]
+    for c in conn.execute.call_args_list[:3]:
+        assert c.args[1] == {"pattern": "SYN-%"}

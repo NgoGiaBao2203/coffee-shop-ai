@@ -1,7 +1,5 @@
--- Owned by coffee-shop-ai. Kept out of `public` so the backend Flyway history is untouched.
-CREATE SCHEMA IF NOT EXISTS ai;
-
-CREATE TABLE IF NOT EXISTS ai.forecast_runs (
+-- Tables owned by coffee-shop-ai.
+CREATE TABLE IF NOT EXISTS forecast_runs (
     run_id UUID PRIMARY KEY,
     status VARCHAR(10) NOT NULL CHECK (status IN ('RUNNING', 'SUCCESS', 'FAILED')),
     as_of DATE NOT NULL,
@@ -13,8 +11,8 @@ CREATE TABLE IF NOT EXISTS ai.forecast_runs (
 );
 
 -- One row per forecasted item. shop_id NULL means the whole chain.
-CREATE TABLE IF NOT EXISTS ai.item_trends (
-    run_id UUID NOT NULL REFERENCES ai.forecast_runs (run_id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS item_trends (
+    run_id UUID NOT NULL REFERENCES forecast_runs (run_id) ON DELETE CASCADE,
     shop_id UUID,
     drink_id UUID,
     item_key VARCHAR(100) NOT NULL,
@@ -25,10 +23,10 @@ CREATE TABLE IF NOT EXISTS ai.item_trends (
     backtest_wape NUMERIC(10, 4)
 );
 
-CREATE INDEX IF NOT EXISTS idx_item_trends_lookup ON ai.item_trends (run_id, shop_id, item_key);
+CREATE INDEX IF NOT EXISTS idx_item_trends_lookup ON item_trends (run_id, shop_id, item_key);
 
-CREATE TABLE IF NOT EXISTS ai.monthly_points (
-    run_id UUID NOT NULL REFERENCES ai.forecast_runs (run_id) ON DELETE CASCADE,
+CREATE TABLE IF NOT EXISTS monthly_points (
+    run_id UUID NOT NULL REFERENCES forecast_runs (run_id) ON DELETE CASCADE,
     shop_id UUID,
     item_key VARCHAR(100) NOT NULL,
     month DATE NOT NULL,
@@ -38,10 +36,4 @@ CREATE TABLE IF NOT EXISTS ai.monthly_points (
 );
 
 CREATE INDEX IF NOT EXISTS idx_monthly_points_lookup
-    ON ai.monthly_points (run_id, shop_id, item_key, month);
-
--- Registry of synthetic invoices, the only rows `purge-seed` is allowed to delete.
-CREATE TABLE IF NOT EXISTS ai.seeded_invoices (
-    invoice_id UUID PRIMARY KEY,
-    created_at TIMESTAMPTZ NOT NULL DEFAULT now()
-);
+    ON monthly_points (run_id, shop_id, item_key, month);

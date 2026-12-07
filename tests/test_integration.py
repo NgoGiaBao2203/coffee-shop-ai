@@ -134,7 +134,7 @@ def test_full_flow(client):
     with get_engine().connect() as conn:
         assert (
             conn.execute(
-                text("SELECT horizon_months FROM ai.forecast_runs ORDER BY started_at DESC LIMIT 1")
+                text("SELECT horizon_months FROM forecast_runs ORDER BY started_at DESC LIMIT 1")
             ).scalar()
             == 2
         )

@@ -14,6 +14,7 @@ SCENARIOS = ("UP", "DOWN", "STABLE")
 # Monday .. Sunday
 WEEKDAY_FACTORS = (0.9, 0.9, 0.95, 1.0, 1.1, 1.3, 1.2)
 CODE_PREFIX = "SYN-"
+SEEDED_PATTERN = f"{CODE_PREFIX}%"
 
 
 class SeedError(Exception):
@@ -126,11 +127,14 @@ def load_catalog(conn: Connection) -> tuple[list[dict], dict[str, str]]:
 
 
 def count_seeded(conn: Connection) -> int:
-    return conn.execute(text("SELECT COUNT(*) FROM ai.seeded_invoices")).scalar()
+    return conn.execute(
+        text("SELECT COUNT(*) FROM invoices WHERE invoice_code LIKE :pattern"),
+        {"pattern": SEEDED_PATTERN},
+    ).scalar()
 
 
 def insert_plan(conn: Connection, plan: SeedPlan) -> None:
-    """Insert invoices and register them in the same transaction."""
+    """Insert synthetic invoices. Their codes start with CODE_PREFIX so purge can find them."""
     if count_seeded(conn):
         raise SeedError("Synthetic data already exists. Run purge-seed first.")
     conn.execute(
@@ -146,20 +150,16 @@ def insert_plan(conn: Connection, plan: SeedPlan) -> None:
                 VALUES (:invoice_detail_id, :invoice_id, :drink_detail_id, 1, :unit_price)"""),
         plan.details,
     )
-    conn.execute(
-        text("INSERT INTO ai.seeded_invoices (invoice_id) VALUES (:invoice_id)"),
-        [{"invoice_id": i["invoice_id"]} for i in plan.invoices],
-    )
 
 
 def purge(conn: Connection) -> int:
-    """Delete only registered synthetic invoices, plus the forecasts trained on them."""
+    """Delete only synthetic invoices, plus the forecasts trained on them."""
     count = count_seeded(conn)
     if not count:
         return 0
-    registered = "SELECT invoice_id FROM ai.seeded_invoices"
-    conn.execute(text(f"DELETE FROM invoice_details WHERE invoice_id IN ({registered})"))
-    conn.execute(text(f"DELETE FROM invoices WHERE invoice_id IN ({registered})"))
-    conn.execute(text("DELETE FROM ai.seeded_invoices"))
-    conn.execute(text("DELETE FROM ai.forecast_runs"))
+    seeded = "SELECT invoice_id FROM invoices WHERE invoice_code LIKE :pattern"
+    params = {"pattern": SEEDED_PATTERN}
+    conn.execute(text(f"DELETE FROM invoice_details WHERE invoice_id IN ({seeded})"), params)
+    conn.execute(text("DELETE FROM invoices WHERE invoice_code LIKE :pattern"), params)
+    conn.execute(text("DELETE FROM forecast_runs"))
     return count

@@ -1,11 +1,11 @@
 # coffee-shop-ai — Dự báo doanh thu theo mặt hàng
 
 Service Python độc lập. Đọc dữ liệu bán hàng từ cùng database PostgreSQL (Supabase) với backend,
-huấn luyện ARIMA + XGBoost theo batch, lưu sẵn dự báo 1–6 tháng vào schema `ai`. Backend chỉ đọc
+huấn luyện ARIMA + XGBoost theo batch, lưu sẵn dự báo 1–6 tháng vào các bảng dự báo. Backend chỉ đọc
 kết quả có sẵn, không huấn luyện khi Owner mở dashboard.
 
 ```
-FE ──X-USER-ID──▶ BE (Spring, phân quyền OWNER/MANAGER) ──X-API-KEY──▶ AI service ──▶ schema ai.*
+FE ──X-USER-ID──▶ BE (Spring, phân quyền OWNER/MANAGER) ──X-API-KEY──▶ AI service ──▶ bảng dự báo
                                                                          │
                                                   đọc (chỉ SELECT) invoices, drinks, ...
 ```
@@ -74,7 +74,7 @@ bash scripts/format.sh              # format code trước khi commit
 bash scripts/run-test.sh            # chạy test
 ```
 
-`run-seed.sh` và `run-train.sh` tự tạo schema `ai` nếu chưa có. Các lệnh khác gọi trực tiếp:
+`run-seed.sh` và `run-train.sh` tự tạo các bảng dự báo nếu chưa có. Các lệnh khác gọi trực tiếp:
 `.venv/bin/python -m app.cli purge-seed --confirm` (xóa dữ liệu giả lập),
 `docker compose up -d --build` (Docker, port chỉ mở cho `127.0.0.1`).
 
@@ -82,8 +82,8 @@ bash scripts/run-test.sh            # chạy test
 
 - Cần có sẵn chi nhánh, món và giá (`drink_details`) tạo từ app. Seed **không tự tạo món**.
 - Hóa đơn giả có mã `SYN-...` và **sẽ hiện trên màn Hóa đơn và Doanh thu**. Chỉ seed vào DB dev/demo.
-- Mỗi hóa đơn giả được ghi vào `ai.seeded_invoices`. `purge-seed --confirm` chỉ xóa đúng các hóa
-  đơn đó cùng các lần dự báo cũ, không đụng hóa đơn thật.
+- `purge-seed --confirm` chỉ xóa hóa đơn có mã `SYN-...` cùng các lần dự báo cũ. BE sinh mã
+  `INV-...` nên hóa đơn thật không bị đụng.
 - `APP_ENV=production` sẽ chặn lệnh `seed`.
 
 ## API (header `X-API-KEY` bắt buộc)
@@ -129,7 +129,7 @@ Theo convention của `coffee-shop-be`:
 
 - `DATABASE_URL` phải dùng port **5432** (direct hoặc session pooler). Transaction pooler 6543 làm
   hỏng advisory lock chống chạy trùng.
-- Nên tạo user DB riêng: chỉ `SELECT` trên các bảng nghiệp vụ, toàn quyền trên schema `ai`
+- Nên tạo user DB riêng: chỉ `SELECT` trên các bảng nghiệp vụ, toàn quyền trên 3 bảng dự báo
   (riêng lệnh seed cần thêm quyền `INSERT/DELETE` trên `invoices` và `invoice_details`).
 - Mỗi batch là một transaction: lỗi giữa chừng thì dashboard vẫn đọc batch thành công gần nhất. Chỉ giữ 12 batch gần nhất (`KEEP_RUNS`).
 - Batch chạy trong process của API (`BackgroundTasks`), nên chạy **1 worker uvicorn**.

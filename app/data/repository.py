@@ -1,4 +1,4 @@
-"""All SQL of the service. Business tables are read only; writes go to the `ai` schema."""
+"""All SQL of the service. Business tables are read only; writes go to the forecast tables."""
 
 from datetime import date
 from uuid import UUID
@@ -45,11 +45,11 @@ def load_active_drinks(conn: Connection) -> pd.DataFrame:
 def insert_run(conn: Connection, run_id: UUID, as_of: date, horizon_months: int) -> None:
     # Only called while holding the advisory lock, so any RUNNING row left is from a dead process
     conn.execute(
-        text("""UPDATE ai.forecast_runs SET status = 'FAILED', finished_at = now(),
+        text("""UPDATE forecast_runs SET status = 'FAILED', finished_at = now(),
                 error_message = 'Interrupted' WHERE status = 'RUNNING'""")
     )
     conn.execute(
-        text("""INSERT INTO ai.forecast_runs (run_id, status, as_of, horizon_months)
+        text("""INSERT INTO forecast_runs (run_id, status, as_of, horizon_months)
                 VALUES (:run_id, 'RUNNING', :as_of, :horizon)"""),
         {"run_id": str(run_id), "as_of": as_of, "horizon": horizon_months},
     )
@@ -59,7 +59,7 @@ def save_results(conn: Connection, run_id: UUID, trends: list[dict], points: lis
     run = {"run_id": str(run_id)}
     if trends:
         conn.execute(
-            text("""INSERT INTO ai.item_trends (run_id, shop_id, drink_id, item_key, drink_name,
+            text("""INSERT INTO item_trends (run_id, shop_id, drink_id, item_key, drink_name,
                     trend, change_pct, model, backtest_wape)
                     VALUES (:run_id, :shop_id, :drink_id, :item_key, :drink_name,
                     :trend, :change_pct, :model, :backtest_wape)"""),
@@ -67,7 +67,7 @@ def save_results(conn: Connection, run_id: UUID, trends: list[dict], points: lis
         )
     if points:
         conn.execute(
-            text("""INSERT INTO ai.monthly_points
+            text("""INSERT INTO monthly_points
                     (run_id, shop_id, item_key, month, kind, revenue, is_partial)
                     VALUES (:run_id, :shop_id, :item_key, :month, :kind, :revenue, :is_partial)"""),
             [row | run for row in points],
@@ -78,7 +78,7 @@ def finish_run(
     conn: Connection, run_id: UUID, status: str, series_count: int = 0, error: str | None = None
 ) -> None:
     conn.execute(
-        text("""UPDATE ai.forecast_runs SET status = :status, series_count = :count,
+        text("""UPDATE forecast_runs SET status = :status, series_count = :count,
                 error_message = :error, finished_at = now() WHERE run_id = :run_id"""),
         {"run_id": str(run_id), "status": status, "count": series_count, "error": error},
     )
@@ -86,8 +86,8 @@ def finish_run(
 
 def delete_old_runs(conn: Connection, keep: int) -> None:
     conn.execute(
-        text("""DELETE FROM ai.forecast_runs WHERE run_id NOT IN (
-                SELECT run_id FROM ai.forecast_runs ORDER BY started_at DESC LIMIT :keep)"""),
+        text("""DELETE FROM forecast_runs WHERE run_id NOT IN (
+                SELECT run_id FROM forecast_runs ORDER BY started_at DESC LIMIT :keep)"""),
         {"keep": keep},
     )
 
@@ -95,7 +95,7 @@ def delete_old_runs(conn: Connection, keep: int) -> None:
 def get_run(conn: Connection, run_id: UUID) -> dict | None:
     row = (
         conn.execute(
-            text("SELECT * FROM ai.forecast_runs WHERE run_id = :run_id"), {"run_id": str(run_id)}
+            text("SELECT * FROM forecast_runs WHERE run_id = :run_id"), {"run_id": str(run_id)}
         )
         .mappings()
         .first()
@@ -106,7 +106,7 @@ def get_run(conn: Connection, run_id: UUID) -> dict | None:
 def get_latest_success(conn: Connection) -> dict | None:
     row = (
         conn.execute(
-            text("""SELECT * FROM ai.forecast_runs WHERE status = 'SUCCESS'
+            text("""SELECT * FROM forecast_runs WHERE status = 'SUCCESS'
                 ORDER BY started_at DESC LIMIT 1""")
         )
         .mappings()
@@ -128,7 +128,7 @@ def get_trends(
     if trend:
         filters.append("trend = :trend")
     # Only fixed fragments are joined into the SQL; every value is a bind parameter
-    sql = f"SELECT * FROM ai.item_trends WHERE {' AND '.join(filters)} ORDER BY drink_name"
+    sql = f"SELECT * FROM item_trends WHERE {' AND '.join(filters)} ORDER BY drink_name"
     params = {"run_id": str(run_id), "shop_id": str(shop_id), "item_key": item_key, "trend": trend}
     return [dict(row) for row in conn.execute(text(sql), params).mappings()]
 
@@ -136,7 +136,7 @@ def get_trends(
 def get_points(
     conn: Connection, run_id: UUID, shop_id: UUID | None, item_keys: list[str]
 ) -> list[dict]:
-    sql = f"""SELECT item_key, month, kind, revenue, is_partial FROM ai.monthly_points
+    sql = f"""SELECT item_key, month, kind, revenue, is_partial FROM monthly_points
               WHERE run_id = :run_id AND {_scope(shop_id)} AND item_key = ANY(:item_keys)
               ORDER BY item_key, month, kind"""
     params = {"run_id": str(run_id), "shop_id": str(shop_id), "item_keys": item_keys}
