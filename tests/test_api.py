@@ -14,7 +14,7 @@ from tests.conftest import UNIT_API_KEY
 
 RUN_ID = UUID("00000000-0000-0000-0000-000000000001")
 SHOP_ID = UUID("00000000-0000-0000-0000-000000000002")
-HEADERS = {"X-API-KEY": UNIT_API_KEY}
+HEADERS = {"X-Service-Key": UNIT_API_KEY}
 AS_OF = date(2026, 12, 1)
 FINISHED = datetime(2026, 12, 1, 2, 0, tzinfo=UTC)
 RUN = {
@@ -58,11 +58,11 @@ def client():
 # =========================================================================
 # AUTH
 # =========================================================================
-@pytest.mark.parametrize("headers", [{}, {"X-API-KEY": "wrong-key"}])
+@pytest.mark.parametrize("headers", [{}, {"X-Service-Key": "wrong-key"}])
 def test_missing_or_wrong_api_key_is_rejected(client, headers):
     response = client.get("/api/forecasts", headers=headers)
     assert response.status_code == 401
-    assert response.json() == {"code": "ER002", "message": "Missing or invalid X-API-KEY"}
+    assert response.json() == {"code": "ER002", "message": "Missing or invalid X-Service-Key"}
 
 
 # =========================================================================

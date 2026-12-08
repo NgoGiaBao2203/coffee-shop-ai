@@ -1,4 +1,4 @@
-"""Operational commands: python -m app.cli <init-db|seed|purge-seed|train>."""
+"""Operational commands: python -m app.cli <seed|purge-seed|train>."""
 
 import argparse
 import logging
@@ -6,7 +6,7 @@ import sys
 from datetime import date, timedelta
 
 from app.config import get_settings
-from app.db import get_engine, init_schema
+from app.db import get_engine
 from app.seed import synthetic
 from app.services.forecast_service import RunInProgressError, start_run, today
 
@@ -49,7 +49,6 @@ def main(argv: list[str] | None = None) -> int:
     logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
     parser = argparse.ArgumentParser(prog="python -m app.cli")
     commands = parser.add_subparsers(dest="command", required=True)
-    commands.add_parser("init-db", help="create the forecast tables")
     seed = commands.add_parser("seed", help="insert synthetic sales (dry run by default)")
     seed.add_argument("--days", type=int, default=183, choices=range(28, 731), metavar="28..730")
     seed.add_argument("--confirm", action="store_true")
@@ -60,10 +59,6 @@ def main(argv: list[str] | None = None) -> int:
     train.add_argument("--as-of", type=date.fromisoformat)
     args = parser.parse_args(argv)
 
-    if args.command == "init-db":
-        init_schema(get_engine())
-        print(f"Schema `ai` is ready on {_target()}")
-        return 0
     if args.command == "train":
         try:
             job = start_run(get_engine(), get_settings(), args.horizon, args.as_of)

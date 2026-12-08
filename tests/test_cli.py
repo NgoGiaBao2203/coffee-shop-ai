@@ -32,17 +32,6 @@ def seed_mocks(monkeypatch):
 
 
 # =========================================================================
-# init-db
-# =========================================================================
-def test_init_db(engine, monkeypatch, capsys):
-    init_schema = MagicMock()
-    monkeypatch.setattr(cli, "init_schema", init_schema)
-    assert cli.main(["init-db"]) == 0
-    init_schema.assert_called_once_with(engine)
-    assert "db-host:5432/coffee" in capsys.readouterr().out
-
-
-# =========================================================================
 # seed
 # =========================================================================
 def test_seed_dry_run_writes_nothing(engine, seed_mocks, capsys):

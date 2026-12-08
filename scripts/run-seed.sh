@@ -9,5 +9,4 @@ cd "$PROJECT_DIR"
 
 # Insert synthetic sales. Preview only unless --confirm is given:
 #   bash scripts/run-seed.sh --confirm
-"$PYTHON" -m app.cli init-db
 "$PYTHON" -m app.cli seed "$@"

@@ -5,7 +5,7 @@ huấn luyện ARIMA + XGBoost theo batch, lưu sẵn dự báo 1–6 tháng và
 kết quả có sẵn, không huấn luyện khi Owner mở dashboard.
 
 ```
-FE ──X-USER-ID──▶ BE (Spring, phân quyền OWNER/MANAGER) ──X-API-KEY──▶ AI service ──▶ bảng dự báo
+FE ──X-USER-ID──▶ BE (Spring, phân quyền OWNER/MANAGER) ──X-Service-Key──▶ AI service ──▶ bảng dự báo
                                                                          │
                                                   đọc (chỉ SELECT) invoices, drinks, ...
 ```
@@ -86,7 +86,7 @@ bash scripts/run-test.sh            # chạy test
   `INV-...` nên hóa đơn thật không bị đụng.
 - `APP_ENV=production` sẽ chặn lệnh `seed`.
 
-## API (header `X-API-KEY` bắt buộc)
+## API (header `X-Service-Key` bắt buộc)
 
 | Method | Path | Mô tả |
 |---|---|---|
@@ -119,7 +119,7 @@ Theo convention của `coffee-shop-be`:
   `CreateForecastRunController` → `forecast-run/create` (`Authority.OWNER`).
 - Phân quyền chi nhánh dùng lại `RevenueFilterResolver.resolveTargetShopId`: MANAGER bị khóa vào
   chi nhánh của mình. Service AI **không phân quyền người dùng**, nên FE không được gọi thẳng vào nó.
-- Gọi bằng `RestClient`, truyền `X-API-KEY` qua biến môi trường `AI_API_KEY`, đặt timeout ngắn.
+- Gọi bằng `RestClient`, truyền `X-Service-Key` qua biến môi trường `AI_API_KEY`, đặt timeout ngắn.
   Nếu AI service lỗi thì dashboard vẫn chạy, chỉ trả về "chưa có dự báo".
 - Lịch chạy: `@Scheduled(cron = "0 0 2 1 * *", zone = "Asia/Ho_Chi_Minh")` gọi `POST /runs` mỗi
   tháng, hoặc dùng cron của hạ tầng chạy `python -m app.cli train`.

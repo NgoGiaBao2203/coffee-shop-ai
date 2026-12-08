@@ -82,9 +82,7 @@ def test_full_flow(client):
     from app.cli import main
     from app.db import get_engine
 
-    headers = {"X-API-KEY": KEY}
-    assert main(["init-db"]) == 0
-    assert main(["init-db"]) == 0
+    headers = {"X-Service-Key": KEY}
     assert client.get("/api/forecasts", headers=headers).status_code == 404
 
     def invoice_count():
@@ -154,7 +152,7 @@ def test_concurrent_run_is_rejected(client):
 
     job = start_run(get_engine(), get_settings())
     try:
-        response = client.post("/api/forecasts/runs", headers={"X-API-KEY": KEY})
+        response = client.post("/api/forecasts/runs", headers={"X-Service-Key": KEY})
         assert response.status_code == 409
         assert response.json()["code"] == "ER005"
         from app.cli import main
@@ -165,7 +163,7 @@ def test_concurrent_run_is_rejected(client):
         assert job.execute() == "FAILED"
 
 
-@pytest.mark.parametrize("headers", [{}, {"X-API-KEY": "wrong"}])
+@pytest.mark.parametrize("headers", [{}, {"X-Service-Key": "wrong"}])
 def test_api_key_is_required(client, headers):
     response = client.get("/api/forecasts", headers=headers)
     assert response.status_code == 401
@@ -174,7 +172,7 @@ def test_api_key_is_required(client, headers):
 
 def test_invalid_horizon(client):
     response = client.post(
-        "/api/forecasts/runs", headers={"X-API-KEY": KEY}, json={"horizonMonths": 7}
+        "/api/forecasts/runs", headers={"X-Service-Key": KEY}, json={"horizonMonths": 7}
     )
     assert response.status_code == 400
     assert response.json()["code"] == "ER008"
@@ -185,7 +183,7 @@ def test_health(client):
 
 
 def test_unknown_run_returns_not_found(client):
-    response = client.get(f"/api/forecasts/runs/{uuid4()}", headers={"X-API-KEY": KEY})
+    response = client.get(f"/api/forecasts/runs/{uuid4()}", headers={"X-Service-Key": KEY})
     assert response.status_code == 404
     assert response.json()["code"] == "ER004"
 
@@ -199,7 +197,7 @@ def test_unexpected_error_hides_details(client, monkeypatch):
 
     monkeypatch.setattr(repository, "get_latest_success", broken)
     with TestClient(app, raise_server_exceptions=False) as raw:
-        response = raw.get("/api/forecasts", headers={"X-API-KEY": KEY})
+        response = raw.get("/api/forecasts", headers={"X-Service-Key": KEY})
     assert response.status_code == 500
     assert response.json() == {"code": "ER500", "message": "Internal server error"}
 

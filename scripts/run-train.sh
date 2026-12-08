@@ -8,5 +8,4 @@ PYTHON="$PROJECT_DIR/.venv/bin/python"
 cd "$PROJECT_DIR"
 
 # Train once and store the forecast
-"$PYTHON" -m app.cli init-db
 "$PYTHON" -m app.cli train
