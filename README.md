@@ -72,6 +72,7 @@ bash scripts/run-train.sh           # huấn luyện và lưu dự báo
 bash scripts/run-server.sh          # http://localhost:8000/docs
 bash scripts/format.sh              # format code trước khi commit
 bash scripts/run-test.sh            # chạy test
+bash scripts/clean.sh               # xóa cache (__pycache__, .pytest_cache, .ruff_cache, coverage)
 ```
 
 `run-seed.sh` và `run-train.sh` tự tạo các bảng dự báo nếu chưa có. Các lệnh khác gọi trực tiếp:
