@@ -8,7 +8,7 @@ import numpy as np
 from sqlalchemy import Connection, text
 
 from app.data import repository
-from app.services.pipeline import item_key
+from app.services.forecast_builder import item_key
 
 SCENARIOS = ("UP", "DOWN", "STABLE")
 # Monday .. Sunday

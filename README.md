@@ -87,6 +87,46 @@ bash scripts/clean.sh               # xóa cache (__pycache__, .pytest_cache, .r
   `INV-...` nên hóa đơn thật không bị đụng.
 - `APP_ENV=production` sẽ chặn lệnh `seed`.
 
+## Cấu trúc thư mục
+
+```text
+coffee-shop-ai/
+├── Dockerfile                        # Đóng gói service (Python 3.12 + libgomp1 cho XGBoost)
+├── docker-compose.yml                # Chạy container, port chỉ mở cho 127.0.0.1
+├── pyproject.toml                    # Cấu hình pytest, coverage, ruff
+├── requirements.txt                  # Thư viện chạy
+├── requirements-dev.txt              # Thư viện dev (pytest, ruff)
+├── .env.example                      # Mẫu biến môi trường (DATABASE_URL, API_KEY…)
+├── scripts/                          # setup, seed, train, run-server, run-test, format, clean
+│
+├── app/
+│   ├── main.py                       # Điểm vào FastAPI (create_app), xử lý lỗi, /health
+│   ├── cli.py                        # Lệnh terminal: seed, purge-seed, train
+│   ├── config.py                     # Đọc cấu hình từ .env (Settings)
+│   ├── db.py                         # Kết nối database dùng chung với backend
+│   ├── errors.py                     # ErrorCode và các exception nghiệp vụ
+│   ├── schemas.py                    # Request/response của API
+│   │
+│   ├── api/                          # Endpoint REST
+│   │   ├── dependencies.py           # Kiểm tra X-Service-Key
+│   │   └── forecasts.py              # Tạo run, xem run, xem dự báo
+│   ├── services/                     # Luồng nghiệp vụ
+│   │   ├── forecast_service.py       # Quản lý một lần chạy (khóa chống chạy trùng, trạng thái, lưu kết quả)
+│   │   └── forecast_builder.py       # Biến dữ liệu bán hàng thành các điểm dự báo
+│   ├── forecasting/                  # Thuật toán dự báo
+│   │   ├── arima.py                  # Chọn mô hình ARIMA/naive, hiệu chỉnh sai số
+│   │   ├── series.py                 # Gom theo tuần, đổi tuần thành tháng
+│   │   └── trend.py                  # Phân loại xu hướng UP / DOWN / STABLE
+│   ├── data/
+│   │   └── repository.py             # Câu SQL đọc doanh số, ghi run, điểm dự báo, xu hướng
+│   └── seed/
+│       └── synthetic.py              # Sinh hóa đơn giả lập (mã SYN-)
+│
+└── tests/                            # Unit test (mock DB) và integration test (cần TEST_DATABASE_URL)
+```
+
+Luồng gọi: `api` → `services` → `forecasting` + `data` → database. Tầng trên chỉ gọi tầng dưới.
+
 ## API (header `X-Service-Key` bắt buộc)
 
 | Method | Path | Mô tả |

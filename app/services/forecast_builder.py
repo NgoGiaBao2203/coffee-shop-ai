@@ -7,7 +7,7 @@ import numpy as np
 import pandas as pd
 
 from app.forecasting import series as ts
-from app.forecasting.model import forecast_all
+from app.forecasting.arima import forecast_all
 from app.forecasting.trend import RECENT_WEEKS, Trend, classify
 
 

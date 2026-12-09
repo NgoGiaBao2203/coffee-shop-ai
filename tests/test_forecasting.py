@@ -5,10 +5,10 @@ import pandas as pd
 import pytest
 
 from app.forecasting import series as ts
-from app.forecasting.model import forecast_all
+from app.forecasting.arima import forecast_all
 from app.forecasting.trend import Trend, classify
 from app.seed.synthetic import build_plan
-from app.services.pipeline import build_forecasts, item_key
+from app.services.forecast_builder import build_forecasts, item_key
 
 AS_OF = date(2026, 12, 1)
 
@@ -122,7 +122,7 @@ def test_arima_failure_falls_back_to_naive(monkeypatch, error):
     def broken(*args, **kwargs):
         raise error
 
-    monkeypatch.setattr("app.forecasting.model.ARIMA", broken)
+    monkeypatch.setattr("app.forecasting.arima.ARIMA", broken)
     [result] = forecast_all([np.full(26, 70.0)], 4)
     assert result.model == "NAIVE"
     assert result.values.tolist() == [70.0] * 4

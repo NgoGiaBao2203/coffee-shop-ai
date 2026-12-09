@@ -10,7 +10,7 @@ from sqlalchemy import Connection, Engine, text
 
 from app.config import Settings
 from app.data import repository
-from app.services.pipeline import build_forecasts
+from app.services.forecast_builder import build_forecasts
 
 logger = logging.getLogger(__name__)
 
