@@ -65,7 +65,7 @@ Yêu cầu: Python 3.12.
 
 ```bash
 bash scripts/setup.sh               # lần đầu: tạo .venv, cài thư viện, tạo .env
-# mở .env, điền DATABASE_URL và API_KEY (openssl rand -hex 32)
+# mở .env, điền DATABASE_URL; API_KEY dev có sẵn, trùng AI_API_KEY của backend (prod: tạo key mới)
 
 bash scripts/run-seed.sh --confirm  # nạp 6 tháng hóa đơn giả lập (bỏ --confirm để xem trước)
 bash scripts/run-train.sh           # huấn luyện và lưu dự báo
@@ -162,8 +162,9 @@ Theo convention của `coffee-shop-be`:
   chi nhánh của mình. Service AI **không phân quyền người dùng**, nên FE không được gọi thẳng vào nó.
 - Gọi bằng `RestClient`, truyền `X-Service-Key` qua biến môi trường `AI_API_KEY`, đặt timeout ngắn.
   Nếu AI service lỗi thì dashboard vẫn chạy, chỉ trả về "chưa có dự báo".
-- Lịch chạy: `@Scheduled(cron = "0 0 2 1 * *", zone = "Asia/Ho_Chi_Minh")` gọi `POST /runs` mỗi
-  tháng, hoặc dùng cron của hạ tầng chạy `python -m app.cli train`.
+- Lịch chạy: backend `@Scheduled(cron = "0 0 2-23 * * *", zone = "Asia/Ho_Chi_Minh")` kiểm tra
+  mỗi giờ, gọi `POST /runs` khi tháng chưa có lần chạy thành công (lần đầu 02:00 ngày 1, lỡ thì
+  chạy bù), hoặc dùng cron của hạ tầng chạy `python -m app.cli train`.
 - FE: trang `src/pages/forecast/` (theo `AGENTS.md`), biểu đồ đường thực tế/dự báo, tag xu hướng.
 
 ## Vận hành
