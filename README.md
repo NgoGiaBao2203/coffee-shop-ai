@@ -43,7 +43,7 @@ Version chính xác được pin trong `requirements.txt` và `requirements-dev.
 | Món được dự báo | Chỉ món đang bán (`status = 1`, chưa xóa). Món đã ngừng bán vẫn tính vào lịch sử toàn chuỗi |
 | Toàn chuỗi | Bằng tổng dự báo các chi nhánh, nên số liệu trên dashboard luôn cộng khớp |
 | Xu hướng | So doanh thu trung bình mỗi ngày của kỳ dự báo với 8 tuần gần nhất: tăng > 5% là `UP`, giảm > 5% là `DOWN`, còn lại `STABLE`. Dưới 12 tuần dữ liệu là `INSUFFICIENT_DATA` (ngưỡng đổi bằng `TREND_THRESHOLD_PCT`) |
-| Tháng | Dự báo bắt đầu từ tháng kế tiếp. Tháng đang chạy và tháng đầu tiên có bán hàng là `isPartial = true`, FE nên vẽ nét đứt hoặc ghi chú để Owner không hiểu nhầm là sụt giảm |
+| Tháng | Dự báo bắt đầu từ tháng trọn vẹn đầu tiên: chạy ngày 1 thì dự báo luôn tháng đó, chạy giữa tháng thì từ tháng sau. Tháng đang chạy và tháng đầu tiên có bán hàng là `isPartial = true`, FE nên vẽ nét đứt hoặc ghi chú để Owner không hiểu nhầm là sụt giảm |
 
 ## Mô hình
 
@@ -51,6 +51,7 @@ Chuỗi được tính theo **tuần**, vì 6 tháng chỉ có 6 điểm dữ li
 được. Kết quả tuần sau đó được quy đổi về từng tháng theo số ngày.
 
 1. **ARIMA** cho từng món: chọn giữa `(0,1,0)`, `(0,1,1)`, `(1,1,0)`, có hoặc không có drift, theo AICc.
+   Món có dưới 12 tuần dữ liệu không chạy ARIMA mà lấy trung bình 4 tuần gần nhất (`model = MEAN`).
 2. **XGBoost** dùng chung cho mọi món: học phần sai số ARIMA bỏ sót từ các đặc trưng tăng trưởng
    gần nhất. Mức hiệu chỉnh bị giới hạn ±20% và giảm dần qua các tuần xa hơn.
 3. **Backtest:** giấu 8 tuần gần nhất (4 tuần nếu dữ liệu ngắn) rồi chấm điểm NAIVE, ARIMA và
@@ -75,7 +76,9 @@ bash scripts/run-test.sh            # chạy test
 bash scripts/clean.sh               # xóa cache (__pycache__, .pytest_cache, .ruff_cache, coverage)
 ```
 
-`run-seed.sh` và `run-train.sh` tự tạo các bảng dự báo nếu chưa có. Các lệnh khác gọi trực tiếp:
+Các bảng dự báo (`forecast_runs`, `item_trends`, `monthly_points`) do Flyway của backend tạo
+(`V1.9__add_forecast_tables.sql`): chạy backend một lần trước khi seed/train. Service AI không tạo
+hay sửa bảng. Các lệnh khác gọi trực tiếp:
 `.venv/bin/python -m app.cli purge-seed --confirm` (xóa dữ liệu giả lập),
 `docker compose up -d --build` (Docker, port chỉ mở cho `127.0.0.1`).
 
@@ -127,45 +130,54 @@ coffee-shop-ai/
 
 Luồng gọi: `api` → `services` → `forecasting` + `data` → database. Tầng trên chỉ gọi tầng dưới.
 
-## API (header `X-Service-Key` bắt buộc)
+## API (header `X-Service-Key` bắt buộc, trừ `/health`)
 
 | Method | Path | Mô tả |
 |---|---|---|
 | `POST` | `/api/forecasts/runs` | Body `{"horizonMonths": 3}` (tùy chọn). Trả `202` + `runId`. Trả `409 ER005` nếu đang có batch chạy |
 | `GET` | `/api/forecasts/runs/{runId}` | Trạng thái `RUNNING` / `SUCCESS` / `FAILED` |
 | `GET` | `/api/forecasts?shopId=&itemKey=&trend=` | Kết quả mới nhất. Không truyền `shopId` = toàn chuỗi |
-| `GET` | `/health` | Kiểm tra service và DB |
+| `GET` | `/health` | Kiểm tra service và DB, không cần key |
 
 Response dùng camelCase và envelope `code`/`message` giống backend (`S0001`, `ER002`, `ER004`, `ER005`, `ER008`, `ER500`):
 
 ```json
 {
   "code": "S0001", "message": "Success", "runId": "…", "asOf": "2026-12-01",
+  "generatedAt": "2026-12-01T02:00:15",
   "items": [{
     "shopId": null, "drinkId": null, "itemKey": "latte", "drinkName": "Latte",
     "trend": "DOWN", "changePct": -18.4, "model": "AGGREGATED", "backtestWape": null,
     "points": [
       {"month": "2026-11-01", "kind": "ACTUAL",   "revenue": 4120000, "isPartial": false},
-      {"month": "2027-01-01", "kind": "FORECAST", "revenue": 3380000, "isPartial": false}
+      {"month": "2026-12-01", "kind": "FORECAST", "revenue": 3380000, "isPartial": false}
     ]
   }]
 }
 ```
 
-## Tích hợp backend (việc tiếp theo, chưa làm)
+## Tích hợp backend (đã làm)
 
-Theo convention của `coffee-shop-be`:
+FE không gọi thẳng service AI. Backend (`coffee-shop-be`) có 4 endpoint:
 
-- `GetForecastController` → `forecasts` (`POST`, `@PreAuthorize(Authority.OWNER_OR_MANAGER)`),
-  `CreateForecastRunController` → `forecast-run/create` (`Authority.OWNER`).
+| Endpoint | Controller | Quyền | Mô tả |
+|---|---|---|---|
+| `POST forecasts/trends` | `GetForecastTrendsController` | OWNER, MANAGER | Danh sách xu hướng theo món, chi nhánh |
+| `POST forecasts/series` | `GetForecastSeriesController` | OWNER, MANAGER | Điểm thực tế/dự báo cho biểu đồ đường |
+| `GET forecasts/status` | `GetForecastStatusController` | OWNER, MANAGER | Trạng thái và thời điểm cập nhật của lần chạy mới nhất |
+| `POST forecast-run/create` | `CreateForecastRunController` | OWNER | Gọi `POST /api/forecasts/runs` của AI, tối thiểu cách nhau 30 phút |
+
+- 3 endpoint đọc dùng MyBatis đọc thẳng các bảng dự báo, **không gọi AI**, nên dashboard vẫn chạy
+  khi service AI tắt.
 - Phân quyền chi nhánh dùng lại `RevenueFilterResolver.resolveTargetShopId`: MANAGER bị khóa vào
-  chi nhánh của mình. Service AI **không phân quyền người dùng**, nên FE không được gọi thẳng vào nó.
-- Gọi bằng `RestClient`, truyền `X-Service-Key` qua biến môi trường `AI_API_KEY`, đặt timeout ngắn.
-  Nếu AI service lỗi thì dashboard vẫn chạy, chỉ trả về "chưa có dự báo".
-- Lịch chạy: backend `@Scheduled(cron = "0 0 2-23 * * *", zone = "Asia/Ho_Chi_Minh")` kiểm tra
-  mỗi giờ, gọi `POST /runs` khi tháng chưa có lần chạy thành công (lần đầu 02:00 ngày 1, lỡ thì
-  chạy bù), hoặc dùng cron của hạ tầng chạy `python -m app.cli train`.
-- FE: trang `src/pages/forecast/` (theo `AGENTS.md`), biểu đồ đường thực tế/dự báo, tag xu hướng.
+  chi nhánh của mình và không thấy số toàn chuỗi. Service AI **không phân quyền người dùng**.
+- `ForecastAiClient` (`RestClient`) gửi `X-Service-Key` = biến `AI_API_KEY` của backend (trùng
+  `API_KEY` ở đây). AI trả 409 → backend `409 ER005`, lỗi khác → `503 ER503`.
+- Lịch chạy: `ForecastRunScheduler` chạy theo `AI_SCHEDULE_CRON` (mặc định `0 0 2-23 * * *`,
+  Asia/Ho_Chi_Minh, đặt `-` để tắt): mỗi giờ kiểm tra, gọi `POST /runs` khi tháng chưa có lần chạy
+  thành công (lần đầu 02:00 ngày 1, lỡ thì chạy bù). Có thể thay bằng cron hạ tầng chạy
+  `python -m app.cli train`.
+- FE: trang `src/pages/forecasts/` (`ForecastsPage.tsx`).
 
 ## Vận hành
 
@@ -190,8 +202,8 @@ Unit test mock DB (giống cách BE mock mapper), nên **không cần DB vẫn �
 
 | Cách chạy | Test | Coverage |
 |---|---|---|
-| `bash scripts/run-test.sh` | 82 unit test, bỏ qua 12 integration | 100% (bắt buộc) |
-| Có `TEST_DATABASE_URL` | 94 test (unit + integration trên DB thật) | 100% (bắt buộc) |
+| `bash scripts/run-test.sh` | 80 unit test, bỏ qua 12 integration | 100% (bắt buộc) |
+| Có `TEST_DATABASE_URL` | 92 test (unit + integration trên DB thật) | 100% (bắt buộc) |
 
 Integration test dựng schema từ chính các file Flyway của backend, nên nếu backend đổi bảng làm
 gãy query thì test sẽ báo lỗi. Bắt buộc dùng **database trống, dùng một lần**.
