@@ -39,7 +39,7 @@ Version chính xác được pin trong `requirements.txt` và `requirements-dev.
 | Quy tắc | Cách làm |
 |---|---|
 | Doanh thu | Giống `GetRevenueMapper`: hóa đơn `status = 1` (đã thanh toán), bỏ hóa đơn/chi nhánh/chi tiết đã xóa mềm, `SUM(quantity * unit_price)` |
-| Mặt hàng | Mỗi chi nhánh có bản ghi `drinks` riêng, nên món được gộp theo tên chuẩn hóa (`item_key`: chữ thường, bỏ khoảng trắng thừa). Các size S/M/L được cộng chung |
+| Mặt hàng | Mỗi chi nhánh có bản ghi `drinks` riêng, nên món được gộp theo tên chuẩn hóa (`drink_key`: chữ thường, bỏ khoảng trắng thừa). Các size S/M/L được cộng chung |
 | Món được dự báo | Chỉ món đang bán (`status = 1`, chưa xóa). Món đã ngừng bán vẫn tính vào lịch sử toàn chuỗi |
 | Toàn chuỗi | Bằng tổng dự báo các chi nhánh, nên số liệu trên dashboard luôn cộng khớp |
 | Xu hướng | So doanh thu trung bình mỗi ngày của kỳ dự báo với 8 tuần gần nhất: tăng > 5% là `UP`, giảm > 5% là `DOWN`, còn lại `STABLE`. Dưới 12 tuần dữ liệu là `INSUFFICIENT_DATA` (ngưỡng đổi bằng `TREND_THRESHOLD_PCT`) |
@@ -76,7 +76,7 @@ bash scripts/run-test.sh            # chạy test
 bash scripts/clean.sh               # xóa cache (__pycache__, .pytest_cache, .ruff_cache, coverage)
 ```
 
-Các bảng dự báo (`forecast_runs`, `item_trends`, `monthly_points`) do Flyway của backend tạo
+Các bảng dự báo (`forecast_runs`, `item_trends`, `monthly_revenues`) do Flyway của backend tạo
 (`V1.9__add_forecast_tables.sql`): chạy backend một lần trước khi seed/train. Service AI không tạo
 hay sửa bảng. Các lệnh khác gọi trực tiếp:
 `.venv/bin/python -m app.cli purge-seed --confirm` (xóa dữ liệu giả lập),
@@ -134,23 +134,23 @@ Luồng gọi: `api` → `services` → `forecasting` + `data` → database. T�
 
 | Method | Path | Mô tả |
 |---|---|---|
-| `POST` | `/api/forecasts/runs` | Body `{"horizonMonths": 3}` (tùy chọn). Trả `202` + `runId`. Trả `409 ER005` nếu đang có batch chạy |
-| `GET` | `/api/forecasts/runs/{runId}` | Trạng thái `RUNNING` / `SUCCESS` / `FAILED` |
-| `GET` | `/api/forecasts?shopId=&itemKey=&trend=` | Kết quả mới nhất. Không truyền `shopId` = toàn chuỗi |
+| `POST` | `/api/forecasts/runs` | Body `{"horizonMonths": 3}` (tùy chọn). Trả `202` + `forecastRunId`. Trả `409 ER005` nếu đang có batch chạy |
+| `GET` | `/api/forecasts/runs/{forecastRunId}` | Trạng thái `RUNNING` / `SUCCESS` / `FAILED` |
+| `GET` | `/api/forecasts?shopId=&drinkKey=&trend=` | Kết quả mới nhất. Không truyền `shopId` = toàn chuỗi |
 | `GET` | `/health` | Kiểm tra service và DB, không cần key |
 
 Response dùng camelCase và envelope `code`/`message` giống backend (`S0001`, `ER002`, `ER004`, `ER005`, `ER008`, `ER500`):
 
 ```json
 {
-  "code": "S0001", "message": "Success", "runId": "…", "asOf": "2026-12-01",
-  "generatedAt": "2026-12-01T02:00:15",
+  "code": "S0001", "message": "Success", "forecastRunId": "…", "asOf": "2026-12-01",
+  "finishedAt": "2026-12-01T02:00:15",
   "items": [{
-    "shopId": null, "drinkId": null, "itemKey": "latte", "drinkName": "Latte",
+    "shopId": null, "drinkId": null, "drinkKey": "latte", "drinkName": "Latte",
     "trend": "DOWN", "changePct": -18.4, "model": "AGGREGATED", "backtestWape": null,
-    "points": [
-      {"month": "2026-11-01", "kind": "ACTUAL",   "revenue": 4120000, "isPartial": false},
-      {"month": "2026-12-01", "kind": "FORECAST", "revenue": 3380000, "isPartial": false}
+    "monthlyRevenues": [
+      {"monthStart": "2026-11-01", "valueType": "ACTUAL",   "revenue": 4120000, "isPartial": false},
+      {"monthStart": "2026-12-01", "valueType": "FORECAST", "revenue": 3380000, "isPartial": false}
     ]
   }]
 }
@@ -163,7 +163,7 @@ FE không gọi thẳng service AI. Backend (`coffee-shop-be`) có 4 endpoint:
 | Endpoint | Controller | Quyền | Mô tả |
 |---|---|---|---|
 | `POST forecasts/trends` | `GetForecastTrendsController` | OWNER, MANAGER | Danh sách xu hướng theo món, chi nhánh |
-| `POST forecasts/series` | `GetForecastSeriesController` | OWNER, MANAGER | Điểm thực tế/dự báo cho biểu đồ đường |
+| `POST forecasts/monthly-revenues` | `GetForecastMonthlyRevenuesController` | OWNER, MANAGER | Doanh thu thực tế/dự báo theo tháng cho biểu đồ đường |
 | `GET forecasts/status` | `GetForecastStatusController` | OWNER, MANAGER | Trạng thái và thời điểm cập nhật của lần chạy mới nhất |
 | `POST forecast-run/create` | `CreateForecastRunController` | OWNER | Gọi `POST /api/forecasts/runs` của AI, tối thiểu cách nhau 30 phút |
 

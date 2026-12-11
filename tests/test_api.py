@@ -18,11 +18,11 @@ HEADERS = {"X-Service-Key": UNIT_API_KEY}
 AS_OF = date(2026, 12, 1)
 FINISHED = datetime(2026, 12, 1, 2, 0, tzinfo=UTC)
 RUN = {
-    "run_id": RUN_ID,
+    "forecast_run_id": RUN_ID,
     "status": "SUCCESS",
     "as_of": AS_OF,
     "horizon_months": 3,
-    "series_count": 2,
+    "trend_count": 2,
     "error_message": None,
     "started_at": FINISHED,
     "finished_at": FINISHED,
@@ -30,17 +30,17 @@ RUN = {
 TREND = {
     "shop_id": None,
     "drink_id": None,
-    "item_key": "latte",
+    "drink_key": "latte",
     "drink_name": "Latte",
     "trend": "DOWN",
     "change_pct": -12.5,
     "model": "AGGREGATED",
     "backtest_wape": None,
 }
-POINT = {
-    "item_key": "latte",
-    "month": date(2027, 1, 1),
-    "kind": "FORECAST",
+MONTHLY_REVENUE = {
+    "drink_key": "latte",
+    "month_start": date(2027, 1, 1),
+    "value_type": "FORECAST",
     "revenue": 1000000,
     "is_partial": False,
 }
@@ -69,7 +69,7 @@ def test_missing_or_wrong_api_key_is_rejected(client, headers):
 # POST /runs
 # =========================================================================
 def test_create_run_starts_job_in_background(client, monkeypatch):
-    job = MagicMock(run_id=RUN_ID, as_of=AS_OF, horizon_months=2)
+    job = MagicMock(forecast_run_id=RUN_ID, as_of=AS_OF, horizon_months=2)
     start = MagicMock(return_value=job)
     monkeypatch.setattr(forecasts, "start_run", start)
 
@@ -77,13 +77,17 @@ def test_create_run_starts_job_in_background(client, monkeypatch):
 
     assert response.status_code == 202
     body = response.json()
-    assert (body["code"], body["runId"], body["status"]) == ("S0001", str(RUN_ID), "RUNNING")
+    assert (body["code"], body["forecastRunId"], body["status"]) == (
+        "S0001",
+        str(RUN_ID),
+        "RUNNING",
+    )
     assert start.call_args.args[2] == 2
     job.execute.assert_called_once_with()
 
 
 def test_create_run_without_body_uses_default_horizon(client, monkeypatch):
-    job = MagicMock(run_id=RUN_ID, as_of=AS_OF, horizon_months=3)
+    job = MagicMock(forecast_run_id=RUN_ID, as_of=AS_OF, horizon_months=3)
     start = MagicMock(return_value=job)
     monkeypatch.setattr(forecasts, "start_run", start)
 
@@ -106,16 +110,20 @@ def test_create_run_rejects_invalid_horizon(client, horizon):
 
 
 # =========================================================================
-# GET /runs/{runId}
+# GET /runs/{forecastRunId}
 # =========================================================================
 def test_read_run(client, monkeypatch):
-    monkeypatch.setattr(repository, "get_run", lambda conn, run_id: RUN)
+    monkeypatch.setattr(repository, "get_run", lambda conn, forecast_run_id: RUN)
     body = client.get(f"/api/forecasts/runs/{RUN_ID}", headers=HEADERS).json()
-    assert (body["runId"], body["status"], body["seriesCount"]) == (str(RUN_ID), "SUCCESS", 2)
+    assert (body["forecastRunId"], body["status"], body["trendCount"]) == (
+        str(RUN_ID),
+        "SUCCESS",
+        2,
+    )
 
 
 def test_read_unknown_run_is_not_found(client, monkeypatch):
-    monkeypatch.setattr(repository, "get_run", lambda conn, run_id: None)
+    monkeypatch.setattr(repository, "get_run", lambda conn, forecast_run_id: None)
     response = client.get(f"/api/forecasts/runs/{RUN_ID}", headers=HEADERS)
     assert response.status_code == 404
     assert response.json()["code"] == "ER004"
@@ -130,46 +138,51 @@ def test_read_run_rejects_invalid_uuid(client):
 # =========================================================================
 # GET /forecasts
 # =========================================================================
-def test_read_forecasts_returns_items_with_points(client, monkeypatch):
+def test_read_forecasts_returns_items_with_monthly_revenues(client, monkeypatch):
     calls = {}
 
-    def get_trends(conn, run_id, shop_id, item_key, trend):
-        calls["trends"] = (run_id, shop_id, item_key, trend)
+    def get_trends(conn, forecast_run_id, shop_id, drink_key, trend):
+        calls["trends"] = (forecast_run_id, shop_id, drink_key, trend)
         return [TREND]
 
-    def get_points(conn, run_id, shop_id, item_keys):
-        calls["points"] = (run_id, shop_id, item_keys)
-        return [POINT]
+    def get_monthly_revenues(conn, forecast_run_id, shop_id, drink_keys):
+        calls["monthly_revenues"] = (forecast_run_id, shop_id, drink_keys)
+        return [MONTHLY_REVENUE]
 
     monkeypatch.setattr(repository, "get_latest_success", lambda conn: RUN)
     monkeypatch.setattr(repository, "get_trends", get_trends)
-    monkeypatch.setattr(repository, "get_points", get_points)
+    monkeypatch.setattr(repository, "get_monthly_revenues", get_monthly_revenues)
 
     response = client.get(
-        f"/api/forecasts?shopId={SHOP_ID}&itemKey=latte&trend=DOWN", headers=HEADERS
+        f"/api/forecasts?shopId={SHOP_ID}&drinkKey=latte&trend=DOWN", headers=HEADERS
     )
 
     assert response.status_code == 200
     body = response.json()
-    assert body["runId"] == str(RUN_ID)
+    assert body["forecastRunId"] == str(RUN_ID)
     assert body["items"][0]["trend"] == "DOWN"
-    assert body["items"][0]["points"] == [
-        {"month": "2027-01-01", "kind": "FORECAST", "revenue": 1000000.0, "isPartial": False}
+    assert body["items"][0]["monthlyRevenues"] == [
+        {
+            "monthStart": "2027-01-01",
+            "valueType": "FORECAST",
+            "revenue": 1000000.0,
+            "isPartial": False,
+        }
     ]
     assert calls["trends"] == (RUN_ID, SHOP_ID, "latte", "DOWN")
-    assert calls["points"] == (RUN_ID, SHOP_ID, ["latte"])
+    assert calls["monthly_revenues"] == (RUN_ID, SHOP_ID, ["latte"])
 
 
-def test_read_forecasts_without_matches_skips_points_query(client, monkeypatch):
-    points = MagicMock()
+def test_read_forecasts_without_matches_skips_monthly_revenues_query(client, monkeypatch):
+    monthly_revenues = MagicMock()
     monkeypatch.setattr(repository, "get_latest_success", lambda conn: RUN)
     monkeypatch.setattr(repository, "get_trends", lambda *args: [])
-    monkeypatch.setattr(repository, "get_points", points)
+    monkeypatch.setattr(repository, "get_monthly_revenues", monthly_revenues)
 
     body = client.get("/api/forecasts", headers=HEADERS).json()
 
     assert body["items"] == []
-    points.assert_not_called()
+    monthly_revenues.assert_not_called()
 
 
 def test_read_forecasts_before_any_run_is_not_found(client, monkeypatch):

@@ -30,19 +30,19 @@ class RunRequest(CamelModel):
 
 
 class RunResponse(ApiResponse):
-    run_id: UUID
+    forecast_run_id: UUID
     status: str
     as_of: date
     horizon_months: int
-    series_count: int = 0
+    trend_count: int = 0
     error_message: str | None = None
     started_at: datetime | None = None
     finished_at: datetime | None = None
 
 
-class MonthPoint(CamelModel):
-    month: date
-    kind: str
+class MonthlyRevenue(CamelModel):
+    month_start: date
+    value_type: str
     revenue: float
     is_partial: bool
 
@@ -50,17 +50,17 @@ class MonthPoint(CamelModel):
 class ItemForecast(CamelModel):
     shop_id: UUID | None
     drink_id: UUID | None
-    item_key: str
+    drink_key: str
     drink_name: str
     trend: Trend
     change_pct: float | None
     model: str
     backtest_wape: float | None
-    points: list[MonthPoint]
+    monthly_revenues: list[MonthlyRevenue]
 
 
 class ForecastResponse(ApiResponse):
-    run_id: UUID
+    forecast_run_id: UUID
     as_of: date
-    generated_at: datetime
+    finished_at: datetime
     items: list[ItemForecast]

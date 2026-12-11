@@ -9,7 +9,7 @@ from app.data import repository
 from app.db import get_engine
 from app.errors import ConflictError, NotFoundError
 from app.forecasting.trend import Trend
-from app.schemas import ForecastResponse, ItemForecast, MonthPoint, RunRequest, RunResponse
+from app.schemas import ForecastResponse, ItemForecast, MonthlyRevenue, RunRequest, RunResponse
 from app.services.forecast_service import RunInProgressError, start_run
 
 router = APIRouter(
@@ -31,17 +31,17 @@ def create_run(
     background.add_task(job.execute)
     return RunResponse(
         message="Forecast run started",
-        run_id=job.run_id,
+        forecast_run_id=job.forecast_run_id,
         status="RUNNING",
         as_of=job.as_of,
         horizon_months=job.horizon_months,
     )
 
 
-@router.get("/runs/{run_id}", response_model=RunResponse)
-def read_run(run_id: UUID, engine: Engine = Depends(get_engine)):
+@router.get("/runs/{forecast_run_id}", response_model=RunResponse)
+def read_run(forecast_run_id: UUID, engine: Engine = Depends(get_engine)):
     with engine.connect() as conn:
-        run = repository.get_run(conn, run_id)
+        run = repository.get_run(conn, forecast_run_id)
     if run is None:
         raise NotFoundError("Forecast run not found")
     return RunResponse(**run)
@@ -50,7 +50,7 @@ def read_run(run_id: UUID, engine: Engine = Depends(get_engine)):
 @router.get("", response_model=ForecastResponse)
 def read_forecasts(
     shopId: UUID | None = None,  # noqa: N803 - query names follow the backend camelCase
-    itemKey: str | None = None,  # noqa: N803
+    drinkKey: str | None = None,  # noqa: N803
     trend: Trend | None = None,
     engine: Engine = Depends(get_engine),
 ):
@@ -60,15 +60,22 @@ def read_forecasts(
         if run is None:
             raise NotFoundError("No forecast is available yet")
         rows = repository.get_trends(
-            conn, run["run_id"], shopId, itemKey, trend.value if trend else None
+            conn, run["forecast_run_id"], shopId, drinkKey, trend.value if trend else None
         )
-        keys = [row["item_key"] for row in rows]
-        points: dict[str, list[MonthPoint]] = {}
-        for point in repository.get_points(conn, run["run_id"], shopId, keys) if keys else []:
-            points.setdefault(point["item_key"], []).append(MonthPoint(**point))
+        keys = [row["drink_key"] for row in rows]
+        monthly_revenues: dict[str, list[MonthlyRevenue]] = {}
+        for revenue in (
+            repository.get_monthly_revenues(conn, run["forecast_run_id"], shopId, keys)
+            if keys
+            else []
+        ):
+            monthly_revenues.setdefault(revenue["drink_key"], []).append(MonthlyRevenue(**revenue))
     return ForecastResponse(
-        run_id=run["run_id"],
+        forecast_run_id=run["forecast_run_id"],
         as_of=run["as_of"],
-        generated_at=run["finished_at"],
-        items=[ItemForecast(**row, points=points.get(row["item_key"], [])) for row in rows],
+        finished_at=run["finished_at"],
+        items=[
+            ItemForecast(**row, monthly_revenues=monthly_revenues.get(row["drink_key"], []))
+            for row in rows
+        ],
     )

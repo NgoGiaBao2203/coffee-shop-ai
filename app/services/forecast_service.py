@@ -27,7 +27,7 @@ def today(settings: Settings) -> date:
 
 @dataclass
 class ForecastJob:
-    run_id: UUID
+    forecast_run_id: UUID
     as_of: date
     horizon_months: int
     engine: Engine
@@ -40,19 +40,19 @@ class ForecastJob:
             with self.engine.begin() as conn:
                 sales = repository.load_sales(conn, self.as_of)
                 drinks = repository.load_active_drinks(conn)
-            trends, points = build_forecasts(
+            trends, monthly_revenues = build_forecasts(
                 sales, drinks, self.as_of, self.horizon_months, self.settings.trend_threshold_pct
             )
             if not trends:
                 return self._fail("No paid sales found for any active drink")
             with self.engine.begin() as conn:
-                repository.save_results(conn, self.run_id, trends, points)
-                repository.finish_run(conn, self.run_id, "SUCCESS", len(trends))
+                repository.save_results(conn, self.forecast_run_id, trends, monthly_revenues)
+                repository.finish_run(conn, self.forecast_run_id, "SUCCESS", len(trends))
                 repository.delete_old_runs(conn, self.settings.keep_runs)
-            logger.info("Forecast run %s stored %d series", self.run_id, len(trends))
+            logger.info("Forecast run %s stored %d trends", self.forecast_run_id, len(trends))
             return "SUCCESS"
         except Exception:
-            logger.exception("Forecast run %s failed", self.run_id)
+            logger.exception("Forecast run %s failed", self.forecast_run_id)
             # Details stay in the log: exception text can contain SQL and data
             return self._fail("Training failed, see service logs")
         finally:
@@ -60,7 +60,7 @@ class ForecastJob:
 
     def _fail(self, message: str) -> str:
         with self.engine.begin() as conn:
-            repository.finish_run(conn, self.run_id, "FAILED", error=message)
+            repository.finish_run(conn, self.forecast_run_id, "FAILED", error=message)
         return "FAILED"
 
 
@@ -83,14 +83,14 @@ def start_run(
         lock.commit()
         if not locked:
             raise RunInProgressError
-        run_id = uuid4()
+        forecast_run_id = uuid4()
         try:
             with engine.begin() as conn:
-                repository.insert_run(conn, run_id, as_of, horizon)
+                repository.insert_run(conn, forecast_run_id, as_of, horizon)
         except Exception:
             _release(lock)
             raise
     except Exception:
         lock.close()
         raise
-    return ForecastJob(run_id, as_of, horizon, engine, settings, lock)
+    return ForecastJob(forecast_run_id, as_of, horizon, engine, settings, lock)

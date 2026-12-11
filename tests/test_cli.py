@@ -95,7 +95,7 @@ def test_purge_confirm_deletes(engine, seed_mocks, capsys):
 # =========================================================================
 @pytest.mark.parametrize(("status", "code"), [("SUCCESS", 0), ("FAILED", 1)])
 def test_train_returns_status(engine, monkeypatch, capsys, status, code):
-    job = MagicMock(run_id="run-1")
+    job = MagicMock(forecast_run_id="run-1")
     job.execute.return_value = status
     start = MagicMock(return_value=job)
     monkeypatch.setattr(cli, "start_run", start)

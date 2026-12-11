@@ -66,7 +66,7 @@ def main(argv: list[str] | None = None) -> int:
             print("A forecast run is already in progress")
             return 1
         status = job.execute()
-        print(f"Run {job.run_id}: {status}")
+        print(f"Run {job.forecast_run_id}: {status}")
         return 0 if status == "SUCCESS" else 1
 
     # Synthetic data must never reach the production database

@@ -10,7 +10,7 @@ from app.services.forecast_service import ForecastJob, RunInProgressError, start
 
 RUN_ID = UUID("00000000-0000-0000-0000-000000000001")
 AS_OF = date(2026, 12, 1)
-TREND = {"item_key": "latte"}
+TREND = {"drink_key": "latte"}
 
 
 def make_engine(locked=True):
@@ -55,7 +55,7 @@ def test_start_run_takes_lock_and_records_run(repo):
     lock.commit.assert_called_once()
     lock.close.assert_not_called()
     conn = engine.begin.return_value.__enter__.return_value
-    repo.insert_run.assert_called_once_with(conn, job.run_id, AS_OF, 2)
+    repo.insert_run.assert_called_once_with(conn, job.forecast_run_id, AS_OF, 2)
     assert (job.as_of, job.horizon_months, job.lock) == (AS_OF, 2, lock)
 
 

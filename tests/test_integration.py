@@ -107,20 +107,22 @@ def test_full_flow(client):
 
     started = client.post("/api/forecasts/runs", headers=headers, json={"horizonMonths": 3})
     assert started.status_code == 202
-    run = client.get(f"/api/forecasts/runs/{started.json()['runId']}", headers=headers).json()
+    run = client.get(
+        f"/api/forecasts/runs/{started.json()['forecastRunId']}", headers=headers
+    ).json()
     assert run["status"] == "SUCCESS", run
-    assert run["seriesCount"] == 9  # 3 drinks x 2 shops + 3 chain rows
+    assert run["trendCount"] == 9  # 3 drinks x 2 shops + 3 chain rows
 
     chain = client.get("/api/forecasts", headers=headers).json()
     assert chain["code"] == "S0001"
     assert [i["drinkName"] for i in chain["items"]] == ["Espresso", "Latte", "Mocha"]
-    kinds = [p["kind"] for p in chain["items"][0]["points"]]
-    assert kinds.count("FORECAST") == 3
-    assert kinds.count("ACTUAL") >= 6
+    value_types = [r["valueType"] for r in chain["items"][0]["monthlyRevenues"]]
+    assert value_types.count("FORECAST") == 3
+    assert value_types.count("ACTUAL") >= 6
 
     with get_engine().connect() as conn:
         shop_id = str(conn.execute(text("SELECT shop_id FROM shops LIMIT 1")).scalar())
-    shop = client.get(f"/api/forecasts?shopId={shop_id}&itemKey=latte", headers=headers).json()
+    shop = client.get(f"/api/forecasts?shopId={shop_id}&drinkKey=latte", headers=headers).json()
     assert len(shop["items"]) == 1
     assert shop["items"][0]["shopId"] == shop_id
 
@@ -216,7 +218,7 @@ def test_training_error_marks_run_failed(client, monkeypatch):
     job = forecast_service.start_run(get_engine(), get_settings())
     assert job.execute() == "FAILED"
     with get_engine().connect() as conn:
-        run = repository.get_run(conn, job.run_id)
+        run = repository.get_run(conn, job.forecast_run_id)
     assert run["error_message"] == "Training failed, see service logs"
 
 

@@ -8,7 +8,7 @@ from app.forecasting import series as ts
 from app.forecasting.arima import forecast_all
 from app.forecasting.trend import Trend, classify
 from app.seed.synthetic import build_plan
-from app.services.forecast_builder import build_forecasts, item_key
+from app.services.forecast_builder import build_forecasts, drink_key
 
 AS_OF = date(2026, 12, 1)
 
@@ -67,8 +67,8 @@ def test_forecast_follows_clear_trends_and_is_never_negative():
     assert (falling.values >= 0).all()
 
 
-def test_item_key_ignores_case_and_spacing():
-    assert item_key("  Cà  Phê Sữa ") == item_key("cà phê sữa")
+def test_drink_key_ignores_case_and_spacing():
+    assert drink_key("  Cà  Phê Sữa ") == drink_key("cà phê sữa")
 
 
 def test_synthetic_scenarios_are_detected_and_chain_equals_sum_of_shops():
@@ -94,14 +94,16 @@ def test_synthetic_scenarios_are_detected_and_chain_equals_sum_of_shops():
         for v in variants
     )
 
-    trends, points = build_forecasts(sales, drinks, AS_OF, 3, 5)
+    trends, monthly_revenues = build_forecasts(sales, drinks, AS_OF, 3, 5)
 
-    chain = {t["item_key"]: t["trend"] for t in trends if t["shop_id"] is None}
+    chain = {t["drink_key"]: t["trend"] for t in trends if t["shop_id"] is None}
     assert chain == {"a-up": "UP", "b-down": "DOWN", "c-stable": "STABLE"}
-    frame = pd.DataFrame(points)
-    forecast = frame[frame["kind"] == "FORECAST"]
-    shops = forecast[forecast["shop_id"].notna()].groupby(["item_key", "month"])["revenue"].sum()
-    total = forecast[forecast["shop_id"].isna()].set_index(["item_key", "month"])["revenue"]
+    frame = pd.DataFrame(monthly_revenues)
+    forecast = frame[frame["value_type"] == "FORECAST"]
+    shops = (
+        forecast[forecast["shop_id"].notna()].groupby(["drink_key", "month_start"])["revenue"].sum()
+    )
+    total = forecast[forecast["shop_id"].isna()].set_index(["drink_key", "month_start"])["revenue"]
     assert total.sort_index().to_numpy() == pytest.approx(shops.to_numpy(), abs=0.05)
 
 

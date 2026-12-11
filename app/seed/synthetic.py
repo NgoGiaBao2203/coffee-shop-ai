@@ -8,7 +8,7 @@ import numpy as np
 from sqlalchemy import Connection, text
 
 from app.data import repository
-from app.services.forecast_builder import item_key
+from app.services.forecast_builder import drink_key
 
 SCENARIOS = ("UP", "DOWN", "STABLE")
 # Monday .. Sunday
@@ -42,13 +42,13 @@ def build_plan(
 ) -> SeedPlan:
     """Generate rows in memory. `end` is the last day with sales."""
     rng = np.random.default_rng(seed)
-    names = sorted({item_key(v["drink_name"]) for v in variants})
+    names = sorted({drink_key(v["drink_name"]) for v in variants})
     scenarios = {name: SCENARIOS[i % len(SCENARIOS)] for i, name in enumerate(names)}
 
     shops: dict[str, dict[str, list[dict]]] = {}
     for variant in variants:
         shop = shops.setdefault(str(variant["shop_id"]), {})
-        shop.setdefault(item_key(variant["drink_name"]), []).append(variant)
+        shop.setdefault(drink_key(variant["drink_name"]), []).append(variant)
 
     invoices, details = [], []
     for shop_id, drinks in sorted(shops.items()):

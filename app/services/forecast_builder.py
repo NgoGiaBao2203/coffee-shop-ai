@@ -11,12 +11,12 @@ from app.forecasting.arima import forecast_all
 from app.forecasting.trend import RECENT_WEEKS, Trend, classify
 
 
-def item_key(drink_name: str) -> str:
+def drink_key(drink_name: str) -> str:
     """Match the same drink across shops, which each own a separate `drinks` row."""
     return " ".join(unicodedata.normalize("NFC", drink_name or "").lower().split())
 
 
-def _actual_points(daily: pd.Series, shop_id: str | None, key: str, as_of: date) -> list[dict]:
+def _actual_revenues(daily: pd.Series, shop_id: str | None, key: str, as_of: date) -> list[dict]:
     first_sale = daily.index.min()
     month = first_sale.replace(day=1)
     rows = []
@@ -26,9 +26,9 @@ def _actual_points(daily: pd.Series, shop_id: str | None, key: str, as_of: date)
         rows.append(
             {
                 "shop_id": shop_id,
-                "item_key": key,
-                "month": month,
-                "kind": "ACTUAL",
+                "drink_key": key,
+                "month_start": month,
+                "value_type": "ACTUAL",
                 "revenue": round(float(in_month.sum()), 2),
                 "is_partial": first_sale > month or next_month > as_of,
             }
@@ -37,15 +37,15 @@ def _actual_points(daily: pd.Series, shop_id: str | None, key: str, as_of: date)
     return rows
 
 
-def _forecast_points(
+def _forecast_revenues(
     shop_id: str | None, key: str, months: list[date], values: list[float]
 ) -> list[dict]:
     return [
         {
             "shop_id": shop_id,
-            "item_key": key,
-            "month": month,
-            "kind": "FORECAST",
+            "drink_key": key,
+            "month_start": month,
+            "value_type": "FORECAST",
             "revenue": round(value, 2),
             "is_partial": False,
         }
@@ -71,24 +71,24 @@ def build_forecasts(
     horizon_months: int,
     threshold_pct: float,
 ) -> tuple[list[dict], list[dict]]:
-    """Return (trend rows, monthly point rows) for every shop item and for the chain."""
+    """Return (trend rows, monthly revenue rows) for every shop drink and for the chain."""
     if sales.empty or drinks.empty:
         return [], []
     sales = sales.assign(
         shop_id=sales["shop_id"].astype(str),
-        item_key=sales["drink_name"].map(item_key),
+        drink_key=sales["drink_name"].map(drink_key),
         revenue=sales["revenue"].astype(float),
     )
     drinks = drinks.assign(
         shop_id=drinks["shop_id"].astype(str),
         drink_id=drinks["drink_id"].astype(str),
-        item_key=drinks["drink_name"].map(item_key),
-    ).drop_duplicates(["shop_id", "item_key"])
-    active = {(r.shop_id, r.item_key): r for r in drinks.itertuples()}
+        drink_key=drinks["drink_name"].map(drink_key),
+    ).drop_duplicates(["shop_id", "drink_key"])
+    active = {(r.shop_id, r.drink_key): r for r in drinks.itertuples()}
 
     history = {
         group: frame.groupby("sale_date")["revenue"].sum()
-        for group, frame in sales.groupby(["shop_id", "item_key"])
+        for group, frame in sales.groupby(["shop_id", "drink_key"])
     }
     keys = [k for k in sorted(history) if k in active]
     weekly = [ts.weekly_series(history[k], as_of) for k in keys]
@@ -96,7 +96,7 @@ def build_forecasts(
     months = ts.forecast_months(as_of, horizon_months)
     results = forecast_all(weekly, ts.weeks_needed(as_of, months))
 
-    trends, points = [], []
+    trends, monthly_revenues = [], []
     chain: dict[str, dict] = {}
     for (shop_id, key), result in zip(keys, results, strict=True):
         daily = history[(shop_id, key)]
@@ -111,7 +111,7 @@ def build_forecasts(
             {
                 "shop_id": shop_id,
                 "drink_id": drink.drink_id,
-                "item_key": key,
+                "drink_key": key,
                 "drink_name": drink.drink_name,
                 "trend": trend.value,
                 "change_pct": None if change is None else round(change, 2),
@@ -119,7 +119,7 @@ def build_forecasts(
                 "backtest_wape": None if result.wape is None else round(result.wape, 4),
             }
         )
-        points += _forecast_points(shop_id, key, months, monthly)
+        monthly_revenues += _forecast_revenues(shop_id, key, months, monthly)
 
         total = chain.setdefault(
             key,
@@ -137,10 +137,10 @@ def build_forecasts(
     # Shop history, including drinks that are no longer sold there
     for (shop_id, key), daily in history.items():
         if (shop_id, key) in active:
-            points += _actual_points(daily, shop_id, key, as_of)
+            monthly_revenues += _actual_revenues(daily, shop_id, key, as_of)
 
     # Chain = sum of the shop forecasts, so the dashboard totals always add up
-    chain_history = sales.groupby(["item_key", "sale_date"])["revenue"].sum()
+    chain_history = sales.groupby(["drink_key", "sale_date"])["revenue"].sum()
     for key, total in chain.items():
         monthly = total["monthly"].tolist()
         trend, change = classify(total["recent"], _forecast_daily(monthly, months), threshold_pct)
@@ -150,7 +150,7 @@ def build_forecasts(
             {
                 "shop_id": None,
                 "drink_id": None,
-                "item_key": key,
+                "drink_key": key,
                 "drink_name": total["name"],
                 "trend": trend.value,
                 "change_pct": None if change is None else round(change, 2),
@@ -158,6 +158,6 @@ def build_forecasts(
                 "backtest_wape": None,
             }
         )
-        points += _forecast_points(None, key, months, monthly)
-        points += _actual_points(chain_history.loc[key], None, key, as_of)
-    return trends, points
+        monthly_revenues += _forecast_revenues(None, key, months, monthly)
+        monthly_revenues += _actual_revenues(chain_history.loc[key], None, key, as_of)
+    return trends, monthly_revenues

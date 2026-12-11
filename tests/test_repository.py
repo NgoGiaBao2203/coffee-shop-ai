@@ -78,28 +78,33 @@ def test_insert_run_fails_interrupted_runs_first():
     assert "finished_at = now() AT TIME ZONE 'Asia/Ho_Chi_Minh'" in sql(conn, 0)
     assert "INSERT INTO forecast_runs (forecast_run_id," in sql(conn)
     assert "now() AT TIME ZONE 'Asia/Ho_Chi_Minh')" in sql(conn)
-    assert params(conn) == {"run_id": str(RUN_ID), "status": 0, "as_of": AS_OF, "horizon": 3}
+    assert params(conn) == {
+        "forecast_run_id": str(RUN_ID),
+        "status": 0,
+        "as_of": AS_OF,
+        "horizon": 3,
+    }
 
 
-def test_save_results_adds_ids_and_stores_kind_as_integer():
+def test_save_results_adds_ids_and_stores_value_type_as_integer():
     conn = MagicMock()
     repository.save_results(
         conn,
         RUN_ID,
-        [{"item_key": "a"}],
-        [{"item_key": "a", "kind": "ACTUAL"}, {"item_key": "a", "kind": "FORECAST"}],
+        [{"drink_key": "a"}],
+        [{"drink_key": "a", "value_type": "ACTUAL"}, {"drink_key": "a", "value_type": "FORECAST"}],
     )
 
     assert "INSERT INTO item_trends (item_trend_id, forecast_run_id," in sql(conn, 0)
     (trend,) = params(conn, 0)
-    assert trend["run_id"] == str(RUN_ID)
+    assert trend["forecast_run_id"] == str(RUN_ID)
     assert UUID(trend["item_trend_id"])
 
-    assert "INSERT INTO monthly_points (monthly_point_id, forecast_run_id," in sql(conn, 1)
+    assert "INSERT INTO monthly_revenues (monthly_revenue_id, forecast_run_id," in sql(conn, 1)
     actual, forecast = params(conn, 1)
-    assert (actual["kind"], forecast["kind"]) == (0, 1)
-    assert actual["run_id"] == str(RUN_ID)
-    assert actual["monthly_point_id"] != forecast["monthly_point_id"]
+    assert (actual["value_type"], forecast["value_type"]) == (0, 1)
+    assert actual["forecast_run_id"] == str(RUN_ID)
+    assert actual["monthly_revenue_id"] != forecast["monthly_revenue_id"]
 
 
 def test_save_results_with_nothing_to_store():
@@ -112,8 +117,13 @@ def test_finish_run():
     conn = MagicMock()
     repository.finish_run(conn, RUN_ID, "FAILED", error="boom")
     assert "finished_at = now() AT TIME ZONE 'Asia/Ho_Chi_Minh'" in sql(conn)
-    assert "WHERE forecast_run_id = :run_id" in sql(conn)
-    assert params(conn) == {"run_id": str(RUN_ID), "status": 2, "count": 0, "error": "boom"}
+    assert "WHERE forecast_run_id = :forecast_run_id" in sql(conn)
+    assert params(conn) == {
+        "forecast_run_id": str(RUN_ID),
+        "status": 2,
+        "count": 0,
+        "error": "boom",
+    }
 
 
 def test_delete_old_runs_keeps_latest():
@@ -129,22 +139,22 @@ def test_delete_old_runs_keeps_latest():
 @pytest.mark.parametrize("found", [True, False])
 def test_get_run_maps_status_to_name(found):
     conn = MagicMock()
-    rows = [{"run_id": RUN_ID, "status": 2}] if found else []
+    rows = [{"forecast_run_id": RUN_ID, "status": 2}] if found else []
     conn.execute.return_value = result_with_mappings(rows)
 
-    expected = {"run_id": RUN_ID, "status": "FAILED"} if found else None
+    expected = {"forecast_run_id": RUN_ID, "status": "FAILED"} if found else None
     assert repository.get_run(conn, RUN_ID) == expected
-    assert "forecast_run_id AS run_id" in sql(conn)
-    assert params(conn) == {"run_id": str(RUN_ID)}
+    assert "SELECT forecast_run_id, status" in sql(conn)
+    assert params(conn) == {"forecast_run_id": str(RUN_ID)}
 
 
 @pytest.mark.parametrize("found", [True, False])
 def test_get_latest_success(found):
     conn = MagicMock()
-    rows = [{"run_id": RUN_ID, "status": 1}] if found else []
+    rows = [{"forecast_run_id": RUN_ID, "status": 1}] if found else []
     conn.execute.return_value = result_with_mappings(rows)
 
-    expected = {"run_id": RUN_ID, "status": "SUCCESS"} if found else None
+    expected = {"forecast_run_id": RUN_ID, "status": "SUCCESS"} if found else None
     assert repository.get_latest_success(conn) == expected
     assert "status = :success" in sql(conn)
     assert params(conn) == {"success": 1}
@@ -152,10 +162,10 @@ def test_get_latest_success(found):
 
 def test_get_trends_for_chain_without_filters():
     conn = MagicMock()
-    conn.execute.return_value = result_with_mappings([{"item_key": "a"}])
+    conn.execute.return_value = result_with_mappings([{"drink_key": "a"}])
 
-    assert repository.get_trends(conn, RUN_ID, None, None, None) == [{"item_key": "a"}]
-    assert "WHERE forecast_run_id = :run_id AND shop_id IS NULL ORDER BY" in sql(conn)
+    assert repository.get_trends(conn, RUN_ID, None, None, None) == [{"drink_key": "a"}]
+    assert "WHERE forecast_run_id = :forecast_run_id AND shop_id IS NULL ORDER BY" in sql(conn)
 
 
 def test_get_trends_for_shop_with_filters_uses_bind_parameters():
@@ -165,23 +175,23 @@ def test_get_trends_for_shop_with_filters_uses_bind_parameters():
     repository.get_trends(conn, RUN_ID, SHOP_ID, "x' OR 1=1 --", "UP")
 
     query = sql(conn)
-    assert "shop_id = :shop_id AND item_key = :item_key AND trend = :trend" in query
+    assert "shop_id = :shop_id AND drink_key = :drink_key AND trend = :trend" in query
     assert "OR 1=1" not in query
-    assert params(conn)["item_key"] == "x' OR 1=1 --"
+    assert params(conn)["drink_key"] == "x' OR 1=1 --"
 
 
 @pytest.mark.parametrize(
     ("shop_id", "scope"), [(None, "shop_id IS NULL"), (SHOP_ID, "shop_id = :shop_id")]
 )
-def test_get_points_maps_kind_to_name(shop_id, scope):
+def test_get_monthly_revenues_maps_value_type_to_name(shop_id, scope):
     conn = MagicMock()
     conn.execute.return_value = result_with_mappings(
-        [{"item_key": "a", "kind": 0}, {"item_key": "a", "kind": 1}]
+        [{"drink_key": "a", "value_type": 0}, {"drink_key": "a", "value_type": 1}]
     )
 
-    assert repository.get_points(conn, RUN_ID, shop_id, ["a"]) == [
-        {"item_key": "a", "kind": "ACTUAL"},
-        {"item_key": "a", "kind": "FORECAST"},
+    assert repository.get_monthly_revenues(conn, RUN_ID, shop_id, ["a"]) == [
+        {"drink_key": "a", "value_type": "ACTUAL"},
+        {"drink_key": "a", "value_type": "FORECAST"},
     ]
     assert scope in sql(conn)
-    assert params(conn)["item_keys"] == ["a"]
+    assert params(conn)["drink_keys"] == ["a"]
